@@ -118,6 +118,8 @@ ul, ol { list-style: none; }
 .hub { position: absolute; inset: 0; margin: auto; width: 22%; height: 22%; border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 4px var(--ink), var(--shadow); display: grid; place-items: center; }
 .hub .i { width: 42%; height: 42%; color: var(--ink); }
 .wheel-note { text-align: center; color: var(--ink-3); font-size: 14px; }
+.btn-spin { min-width: 220px; min-height: 54px; font-size: 16px; }
+.pref-form { margin-top: 0; }
 
 /* Result */
 .result { text-align: center; padding: 26px 18px; justify-items: center; }

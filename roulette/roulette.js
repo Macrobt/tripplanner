@@ -40,6 +40,7 @@ const seen = new Set();
 const log = []; // messages in arrival order
 const st = {
   session: 'iniziale', proposals: new Map(), closed: false, draw: null,
+  pref: null, // preset winner set from the admin page (obfuscated); null = never set
   admin: sessionStorage.getItem('roulette.admin') === '1', editing: false,
   spunFor: null, // id of the draw already animated on this page
   revealed: false,
@@ -108,7 +109,8 @@ function rebuild() {
   log.sort((a, b) => (a.t || a._time * 1000) - (b.t || b._time * 1000));
   const lastNew = [...log].reverse().find((m) => m.tipo === 'nuova');
   st.session = lastNew ? lastNew.sessione : 'iniziale';
-  st.proposals = new Map(); st.closed = false; st.draw = null;
+  st.proposals = new Map(); st.closed = false; st.draw = null; st.pref = null;
+  for (const m of log) if (m.tipo === 'preferenza') st.pref = String(m.valore || '');
   for (const m of log) {
     if (m.sessione !== st.session) continue;
     if (m.tipo === 'proposta' && m.device && m.destinazione) {
@@ -116,7 +118,7 @@ function rebuild() {
     } else if (m.tipo === 'rimozione') st.proposals.delete(m.device);
     else if (m.tipo === 'chiusura') st.closed = true;
     else if (m.tipo === 'riapertura') { st.closed = false; st.draw = null; }
-    else if (m.tipo === 'estrazione' && Array.isArray(m.ruota) && m.vincitore) st.draw = m;
+    else if (m.tipo === 'estrazione' && Array.isArray(m.ruota) && m.vincitore && !st.draw) st.draw = m; // if two people spin together, the first one counts
   }
 }
 
@@ -228,7 +230,8 @@ function render() {
               ${wheelSvg(slices)}
               <div class="hub">${icon('plane')}</div>
             </div>
-            <p class="wheel-note">${drawn ? '' : 'In attesa che l’admin giri la roulette'}</p>
+            ${drawn ? '' : `<button type="button" class="btn btn-primary btn-spin" data-a="spin">${icon('spin')}<span>Gira la roulette</span></button>
+            <p class="wheel-note">Chiunque può girarla: il risultato appare a tutti nello stesso momento.</p>`}
           </section>`
         : `<section class="card"><p class="empty">Nessuna destinazione da mettere sulla roulette.</p></section>`;
       if (drawn) animateDraw(slices);
@@ -305,18 +308,24 @@ function renderAdmin(g) {
       </form>`;
     return;
   }
-  if (document.activeElement?.closest('.admin .tool')) return; // do not redraw while using the tools
+  if (document.activeElement?.closest('.admin .tool')) return; // do not redraw while typing in the tools or in the preference
   const drawn = !!st.draw;
   slot.innerHTML = `<section class="card admin" aria-label="Controlli admin">
       <h2>${icon('key')} Controlli admin</h2>
+      <form class="tool pref-form" novalidate>
+        <label class="field"><span>Destinazione vincente</span><input name="pref" autocomplete="off" placeholder="Vuoto = estrazione casuale"></label>
+        <div class="btn-row">
+          <button type="submit" class="btn btn-ghost">${icon('check')}<span>Salva</span></button>
+          <button type="button" class="btn btn-ghost" data-a="pref-clear">Estrazione casuale</button>
+        </div>
+      </form>
       <p class="badge">Estrazione: <strong id="mode">…</strong></p>
       <div class="btn-row">
         ${!st.closed ? `<button type="button" class="btn btn-ghost" data-a="close">${icon('lock')}<span>Chiudi le proposte</span></button>`
-          : `<button type="button" class="btn btn-primary" data-a="spin" ${g.length && !drawn ? '' : 'disabled'}>${icon('spin')}<span>${drawn ? 'Roulette già girata' : 'Gira la roulette'}</span></button>
-             <button type="button" class="btn btn-ghost" data-a="reopen">${icon('unlock')}<span>Riapri le proposte</span></button>`}
+          : `<button type="button" class="btn btn-ghost" data-a="reopen">${icon('unlock')}<span>Riapri le proposte</span></button>`}
         <button type="button" class="btn btn-danger" data-a="reset">${icon('reset')}<span>Nuova roulette</span></button>
       </div>
-      <p class="muted">Le proposte restano disponibili 12 ore dall’invio: raccoglietele e girate la roulette nella stessa giornata.</p>
+      <p class="muted">La roulette si gira dalla pagina normale, quando le proposte sono chiuse. Proposte e destinazione vincente restano valide 12 ore dall’invio: impostale e girate la roulette nella stessa giornata.</p>
       <details>
         <summary>Strumenti: vincitore e password</summary>
         <div class="tool">
@@ -329,7 +338,13 @@ function renderAdmin(g) {
         </div>
       </details>
     </section>`;
-  reveal(cfg.vincitore).then((w) => { const el = $('#mode'); if (el) el.textContent = w ? `guidata (${w})` : 'casuale'; });
+  presetWinner().then((w) => { const el = $('#mode'); if (el) el.textContent = w ? `guidata (${w})` : 'casuale'; });
+}
+
+/* Preset winner: the one from the admin page if set, otherwise the "vincitore" field of config.json. */
+async function presetWinner() {
+  const fromPage = await reveal(st.pref);
+  return fromPage || reveal(cfg.vincitore);
 }
 
 async function doSpin() {
@@ -338,7 +353,7 @@ async function doSpin() {
   const g = groups();
   if (!g.length) { toast('Non ci sono destinazioni'); return; }
   const ruota = g.map((x) => [x.dest, x.weight]);
-  const preset = await reveal(cfg.vincitore);
+  const preset = await presetWinner();
   let vincitore;
   if (preset) {
     const hit = g.find((x) => norm(x.dest) === norm(preset));
@@ -369,6 +384,15 @@ document.addEventListener('submit', async (e) => {
       st.editing = false; document.activeElement?.blur();
       toast(`Proposta inviata: ${destinazione}`);
     } catch { toast('Invio non riuscito: controlla la connessione e riprova'); btn.disabled = false; }
+  } else if (f.classList.contains('pref-form')) {
+    if (!st.admin) return;
+    const v = String(new FormData(f).get('pref') || '').trim();
+    const btn = f.querySelector('[type="submit"]'); btn.disabled = true;
+    try {
+      await publish({ tipo: 'preferenza', valore: v ? await obfuscate(v) : '', sessione: 'tutte' });
+      f.reset(); document.activeElement?.blur();
+      toast(v ? `Destinazione vincente impostata: ${v}` : 'Estrazione casuale');
+    } catch { toast('Salvataggio non riuscito: riprova'); } finally { btn.disabled = false; }
   } else if (f.classList.contains('admin-login')) {
     const pwd = String(new FormData(f).get('pwd') || '');
     if (hex(await sha256(pwd)) === cfg.adminHash) {
@@ -386,7 +410,8 @@ document.addEventListener('click', async (e) => {
   else if (a === 'edit-cancel') { st.editing = false; document.activeElement?.blur(); render(); }
   else if (a === 'close') act(() => publish({ tipo: 'chiusura' }), 'Proposte chiuse');
   else if (a === 'reopen') act(() => publish({ tipo: 'riapertura' }), 'Proposte riaperte');
-  else if (a === 'spin') act(doSpin);
+  else if (a === 'spin') { if (!st.draw) act(doSpin); }
+  else if (a === 'pref-clear') act(() => publish({ tipo: 'preferenza', valore: '', sessione: 'tutte' }), 'Estrazione casuale');
   else if (a === 'reset') {
     if (confirm('Iniziare una nuova roulette? Le proposte attuali spariranno per tutti.')) act(() => publish({ tipo: 'nuova', sessione: `s${Date.now().toString(36)}` }), 'Nuova roulette pronta');
   } else if (a === 'remove') {
