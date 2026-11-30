@@ -253,7 +253,7 @@ function render() {
           <span class="swatch" style="--c:${listColors[i]}" aria-hidden="true"></span>
           <div class="item-body"><p class="item-dest">${esc(x.dest)}</p><p class="item-who">proposta da ${esc(x.names.join(', '))}</p></div>
           ${x.weight > 1 ? `<span class="votes" aria-label="${x.weight} proposte">×${x.weight}</span>` : ''}
-          ${ADMIN_URL && st.admin && !drawn ? removeButtons(x) : ''}
+          ${ADMIN_URL && !SECRET_URL && st.admin && !drawn ? removeButtons(x) : ''}
         </li>`).join('')}</ul>` : '<p class="empty">Ancora nessuna proposta: inizia tu!</p>'}
     </section>`;
 
@@ -313,36 +313,47 @@ function renderAdmin(g) {
   }
   if (document.activeElement?.closest('.admin .tool')) return; // do not redraw while typing in the tools or in the preference
   const drawn = !!st.draw;
-  slot.innerHTML = `<section class="card admin" aria-label="Controlli admin">
-      <h2>${icon('key')} Controlli admin</h2>
-      ${SECRET_URL ? `
+  if (SECRET_URL) { // ?admin/1: only the winning destination; the other functions are in ?admin
+    slot.innerHTML = `<section class="card admin" aria-label="Destinazione vincente">
+      <h2>${icon('key')} Destinazione vincente</h2>
       <form class="tool pref-form" novalidate>
-        <label class="field"><span>Destinazione vincente</span><input name="pref" autocomplete="off" placeholder="Vuoto = estrazione casuale"></label>
+        <label class="field"><span>Destinazione da far uscire</span><input name="pref" autocomplete="off" placeholder="Vuoto = estrazione casuale"></label>
         <div class="btn-row">
           <button type="submit" class="btn btn-ghost">${icon('check')}<span>Salva</span></button>
           <button type="button" class="btn btn-ghost" data-a="pref-clear">Estrazione casuale</button>
         </div>
       </form>
-      <p class="badge">Estrazione: <strong id="mode">…</strong></p>` : ''}
+      <p class="badge">Estrazione: <strong id="mode">…</strong></p>
+      <p class="muted">Vale per chiunque giri la roulette dalla pagina normale. Resta valida 12 ore: impostala lo stesso giorno dell’estrazione.</p>
+      <details>
+        <summary>Valore per config.json</summary>
+        <div class="tool">
+          <label class="field"><span>Destinazione da far uscire</span><input name="win" autocomplete="off" placeholder="Es. Perù"></label>
+          <button type="button" class="btn btn-ghost" data-a="obf">Genera il valore per config.json</button>
+          <code id="obf-out">Il valore cifrato comparirà qui. Copialo nel campo "vincitore" di roulette/config.json; lascia "" per l’estrazione casuale.</code>
+        </div>
+      </details>
+    </section>`;
+    presetWinner().then((w) => { const el = $('#mode'); if (el) el.textContent = w ? `guidata (${w})` : 'casuale'; });
+    return;
+  }
+  slot.innerHTML = `<section class="card admin" aria-label="Controlli admin">
+      <h2>${icon('key')} Controlli admin</h2>
       <div class="btn-row">
         ${!st.closed ? `<button type="button" class="btn btn-ghost" data-a="close">${icon('lock')}<span>Chiudi le proposte</span></button>`
           : `<button type="button" class="btn btn-ghost" data-a="reopen">${icon('unlock')}<span>Riapri le proposte</span></button>`}
         <button type="button" class="btn btn-danger" data-a="reset">${icon('reset')}<span>Nuova roulette</span></button>
       </div>
-      <p class="muted">La roulette si gira dalla pagina normale, quando le proposte sono chiuse. ${SECRET_URL ? 'Proposte e destinazione vincente restano valide' : 'Le proposte restano valide'} 12 ore dall’invio: raccoglietele e girate la roulette nella stessa giornata.</p>
+      <p class="muted">La roulette si gira dalla pagina normale, quando le proposte sono chiuse. Le proposte restano valide 12 ore dall’invio: raccoglietele e girate la roulette nella stessa giornata.</p>
       <details>
-        <summary>${SECRET_URL ? 'Strumenti: vincitore e password' : 'Strumenti: password'}</summary>
+        <summary>Strumenti: password</summary>
         <div class="tool">
-          ${SECRET_URL ? `<label class="field"><span>Destinazione da far uscire</span><input name="win" autocomplete="off" placeholder="Es. Perù"></label>
-          <button type="button" class="btn btn-ghost" data-a="obf">Genera il valore per config.json</button>
-          <code id="obf-out">Il valore cifrato comparirà qui. Copialo nel campo "vincitore" di roulette/config.json; lascia "" per l’estrazione casuale.</code>` : ''}
           <label class="field"><span>Nuova password admin</span><input name="newpwd" type="password" autocomplete="new-password"></label>
           <button type="button" class="btn btn-ghost" data-a="hash">Genera l’impronta per config.json</button>
           <code id="hash-out">L’impronta comparirà qui: va nel campo "adminHash".</code>
         </div>
       </details>
     </section>`;
-  if (SECRET_URL) presetWinner().then((w) => { const el = $('#mode'); if (el) el.textContent = w ? `guidata (${w})` : 'casuale'; });
 }
 
 /* Preset winner: the one from the admin page if set, otherwise the "vincitore" field of config.json. */
@@ -410,6 +421,8 @@ document.addEventListener('click', async (e) => {
   if (!b) return;
   const a = b.dataset.a;
   const act = async (fn, okMsg) => { b.disabled = true; try { await fn(); if (okMsg) toast(okMsg); } catch { toast('Operazione non riuscita: riprova'); } finally { b.disabled = false; } };
+  const fullAdmin = ADMIN_URL && !SECRET_URL && st.admin; // functions of the ?admin panel
+  if (['close', 'reopen', 'reset', 'remove'].includes(a) && !fullAdmin) return;
   if (a === 'edit') { st.editing = true; render(); $('#slot-form input[name="destinazione"]')?.focus(); }
   else if (a === 'edit-cancel') { st.editing = false; document.activeElement?.blur(); render(); }
   else if (a === 'close') act(() => publish({ tipo: 'chiusura' }), 'Proposte chiuse');
