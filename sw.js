@@ -2,10 +2,10 @@
 // Map tiles (OpenFreeMap, other origin) are not cached: offline the app shows the diagram of the stops.
 // Shared trips (shared/*.json) use network first: you always see the latest
 // published version, and the saved copy only when offline.
-const CACHE = 'tripplanner-v15';
+const CACHE = 'tripplanner-v16';
 const SHELL = [
   'index.html', 'css/app.css', 'icon.svg', 'manifest.webmanifest',
-  'js/app.js', 'js/default-trip.js', 'js/icons.js', 'js/time.js', 'js/map.js', 'js/mapstyle.js', 'js/docs.js', 'js/share.js', 'js/routes.js',
+  'js/app.js', 'js/default-trip.js', 'js/trips.js', 'js/icons.js', 'js/time.js', 'js/map.js', 'js/mapstyle.js', 'js/docs.js', 'js/share.js', 'js/routes.js',
   'vendor/maplibre/maplibre-gl.js', 'vendor/maplibre/maplibre-gl.css',
 ];
 

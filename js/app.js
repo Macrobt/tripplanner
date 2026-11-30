@@ -1,4 +1,5 @@
 import { defaultTrip } from './default-trip.js';
+import { initTrips, listTrips, getTrip, activeTripId, setActive, saveTripData, addTrip, removeTrip, restoreTrip, hasDefault, addDefault } from './trips.js';
 import { icon, MODE_LABEL, KIND_LABEL } from './icons.js';
 import {
   todayIn, nowMinutesIn, toMinutes, duration, utcOffsetLabel, tzCity,
@@ -12,8 +13,7 @@ import {
   publishToGitHub, unpublishFromGitHub, MAX_BUNDLE_BYTES, SHARE_DIR,
 } from './share.js';
 
-const APP_VERSION = '2026.11.30-15'; // update on every release: it is shown in Altro
-const STORE_KEY = 'tripplanner.trip.v1';
+const APP_VERSION = '2026.11.30-16'; // update on every release: it is shown in Altro
 const params = new URLSearchParams(location.search);
 // Companion link: ?v=<id>#k=<key>. The trip arrives encrypted from shared/<id>.json.
 const SHARED = sharedFromLocation();
@@ -37,17 +37,10 @@ function loadSharedCache() {
 function loadTrip() {
   if (SHARED) return loadSharedCache()?.trip || { title: 'Viaggio condiviso', cities: [], days: [] };
   try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (raw) {
-      const t = JSON.parse(raw);
-      if (Array.isArray(t.days) && Array.isArray(t.cities)) {
-        if (!t.sample) return t;
-        // The old example (Japan) gives way to the default trip; a backup copy stays in the browser.
-        localStorage.setItem('tripplanner.trip.backup-esempio', raw);
-        localStorage.removeItem(STORE_KEY);
-      }
-    }
-  } catch { /* corrupt data: fall back to the default trip */ }
+    initTrips(defaultTrip);
+    const t = getTrip(activeTripId()) || listTrips()[0];
+    if (t) return t;
+  } catch { /* storage not available: the default trip in memory only */ }
   return defaultTrip();
 }
 
@@ -55,7 +48,8 @@ function saveTrip({ touch = true } = {}) {
   if (SHARED) return; // the companion's copy is never edited
   state.trip.edited = true;
   if (touch) state.trip.updatedAt = new Date().toISOString();
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(state.trip)); }
+  if (!state.trip.id) return; // no archive available (storage disabled)
+  try { saveTripData(state.trip); }
   catch { toast('Impossibile salvare: spazio del browser esaurito'); }
 }
 
@@ -91,6 +85,9 @@ const state = {
   shareStatus: null,
   picking: null, // id of the stop being placed on the map
   ovFocus: null, // overview: 'stage:N' or 'day:N' framed on the map
+  // 'trips' = panel with the list of trips; 'trip' = the open trip. Companions see the trip only.
+  screen: (READ_ONLY || VIEWS.includes(location.hash.slice(1)) || location.hash === '#modifica' || params.get('giorno')) ? 'trip' : 'trips',
+  flashTrip: null, // trip just imported, highlighted in the panel
 };
 state.dayIndex = tripPhase().index;
 { // ?giorno=N opens directly on day N (1-based)
@@ -133,6 +130,8 @@ const dayMap = createDayMap($('#map'), { onSelect: (id) => (state.view === 'pano
 /* ---------- Render ---------- */
 
 function render() {
+  app.dataset.screen = state.screen;
+  if (state.screen === 'trips') { renderTripsScreen(); return; }
   app.dataset.view = state.view;
   app.classList.toggle('is-editing', state.editing);
   app.classList.toggle('is-blank', !!SHARED && !state.trip.days.length);
@@ -257,7 +256,7 @@ function openStopFromOverview(id) {
   const di = state.trip.days.findIndex((d) => d.stops.some((s) => s.id === id));
   if (di < 0) return;
   state.dayIndex = di; state.view = 'oggi'; state.ovFocus = null; state.openBookings.clear();
-  if (!SHARED) history.replaceState(null, '', location.pathname + location.search);
+  if (!SHARED) history.replaceState(null, '', '#oggi');
   render();
   selectStop(id);
 }
@@ -307,6 +306,7 @@ function renderTripBar() {
   const day = t.days[state.dayIndex];
   const where = day ? `${cityOf(day).name} · giorno ${state.dayIndex + 1}` : '';
   $('.trip-bar').innerHTML = `
+    ${READ_ONLY ? '' : `<button type="button" class="icon-btn trip-back" data-action="go-trips" aria-label="I tuoi viaggi">${icon('chevronLeft')}</button>`}
     <div class="trip-id">
       <p class="trip-title">${esc(t.title)}</p>
       <p class="trip-range">${day ? `${esc(where)}${t.sample && !t.edited ? ' · <span class="sample-tag">esempio</span>' : ` di ${t.days.length}`}` : 'Itinerario in sola lettura'}</p>
@@ -657,8 +657,7 @@ function viewMore() {
       <h2>Dati del viaggio</h2>
       <div class="btn-row">
         <button type="button" class="btn btn-ghost" data-action="export">${icon('download')}<span>Esporta file</span></button>
-        <button type="button" class="btn btn-ghost" data-action="import-open">${icon('upload')}<span>Importa file</span></button>
-        ${t.edited ? `<button type="button" class="btn btn-danger" data-action="reset">${icon('trash')}<span>Ripristina il viaggio originale</span></button>` : ''}
+        <button type="button" class="btn btn-ghost" data-action="go-trips">${icon('chevronLeft')}<span>Tutti i viaggi</span></button>
       </div>
     </section>`}`;
 }
@@ -908,7 +907,8 @@ function cleanupBookings() {
 /* Removes from IndexedDB the documents no booking references any more. */
 async function gcDocs() {
   try {
-    const used = new Set(state.trip.days.flatMap((d) => d.stops.flatMap((s) => (s.booking?.docs || []).map((x) => x.id))));
+    const all = [state.trip, ...listTrips()];
+    const used = new Set(all.flatMap((t) => t.days.flatMap((d) => d.stops.flatMap((s) => (s.booking?.docs || []).map((x) => x.id)))));
     const ids = await allDocIds();
     await deleteDocs(ids.filter((x) => !used.has(x)));
   } catch { /* cleanup only: an error here loses nothing */ }
@@ -921,7 +921,7 @@ app.addEventListener('click', (e) => {
   if (b.dataset.view) {
     state.view = b.dataset.view;
     // In the shared link the "#" fragment holds the key: never overwrite it.
-    if (!SHARED) history.replaceState(null, '', state.view === 'oggi' ? location.pathname + location.search : `#${state.view}`);
+    if (!SHARED) history.replaceState(null, '', `#${state.view}`);
     render();
     if (state.view === 'mappa') dayMap.refresh();
     $('#view').focus({ preventScroll: true });
@@ -1013,14 +1013,7 @@ app.addEventListener('click', (e) => {
       toastUndo(`“${name}” eliminata`, () => { currentDay().stops.splice(i, 0, removed); saveTrip(); render(); });
       break;
     }
-    case 'export': {
-      const blob = new Blob([JSON.stringify(state.trip, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      Object.assign(document.createElement('a'), { href: url, download: `${state.trip.title.replace(/\W+/g, '-').toLowerCase() || 'viaggio'}.json` }).click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      if (state.trip.days.some((d) => d.stops.some((x) => x.booking?.docs?.length))) toast('Esportato. I documenti allegati restano su questo dispositivo.');
-      break;
-    }
+    case 'export': exportTrip(state.trip); break;
     case 'edit-stop': {
       state.editing = true; state.view = 'oggi'; render();
       requestAnimationFrame(() => {
@@ -1067,10 +1060,30 @@ app.addEventListener('click', (e) => {
     }
     case 'ov-open':
       state.dayIndex = Number(b.dataset.day); state.view = 'oggi'; state.ovFocus = null; state.activeStop = null; state.openBookings.clear();
-      if (!SHARED) history.replaceState(null, '', location.pathname + location.search);
+      if (!SHARED) history.replaceState(null, '', '#oggi');
       render(); $('.pane').scrollTop = 0; window.scrollTo({ top: 0 });
       break;
     case 'import-open': openImportPicker(); break;
+    case 'go-trips': goToTrips(); break;
+    case 'open-trip': openTrip(id); break;
+    case 'trip-export': {
+      const t = getTrip(id);
+      if (t) exportTrip(t);
+      break;
+    }
+    case 'trip-delete': {
+      const t = getTrip(id);
+      if (!t) break;
+      const removed = removeTrip(id);
+      if (state.trip.id === id) state.trip = getTrip(activeTripId()) || listTrips()[0] || state.trip;
+      render();
+      toastUndo(`“${t.title || 'Viaggio'}” eliminato`, () => { restoreTrip(removed); render(); });
+      setTimeout(gcDocs, 6000); // after the time to undo
+      break;
+    }
+    case 'add-default':
+      addDefault(defaultTrip); state.flashTrip = 'default-portogallo'; render();
+      break;
     case 'publish': publish('github'); break;
     case 'publish-file': publish('file'); break;
     case 'rotate-link': rotateLink(); break;
@@ -1080,11 +1093,6 @@ app.addEventListener('click', (e) => {
       }
       break;
     case 'shared-retry': state.shared.status = 'loading'; render(); loadShared(); break;
-    case 'reset':
-      if (confirm('Ripristinare il viaggio originale? Le modifiche fatte su questo dispositivo andranno perse.')) {
-        localStorage.removeItem(STORE_KEY); state.trip = loadTrip(); state.dayIndex = tripPhase().index; state.editing = false; render(); gcDocs();
-      }
-      break;
     default: break;
   }
 });
@@ -1211,15 +1219,12 @@ async function importTripFile(file) {
   if (!t || !Array.isArray(t.days) || !Array.isArray(t.cities)) {
     toast(`“${file.name}” non contiene un viaggio di TripPlanner (mancano giorni o città)`); return;
   }
-  state.trip = t;
-  state.editing = false; state.activeStop = null; state.ovFocus = null; state.openBookings.clear();
-  saveTrip();
-  state.dayIndex = tripPhase().index;
-  state.view = tripPhase().phase === 'during' ? 'oggi' : 'panoramica';
-  if (!SHARED) history.replaceState(null, '', location.pathname + location.search);
-  render();
-  $('.pane').scrollTop = 0; window.scrollTo({ top: 0 });
-  toast(`Viaggio importato: ${t.title || file.name} (${t.days.length} giorni)`);
+  let newId;
+  try { newId = addTrip({ ...t, edited: true }); } catch {
+    toast('Impossibile salvare il viaggio: spazio del browser esaurito'); return;
+  }
+  goToTrips({ flash: newId });
+  toast(`Viaggio aggiunto: ${t.title || file.name} (${t.days.length} giorni)`);
   console.info('[TripPlanner] viaggio importato:', t.title, t.days.length, 'giorni');
 }
 
@@ -1241,6 +1246,135 @@ if (!READ_ONLY) {
   });
 }
 
+/* ---------- Trips panel ---------- */
+
+const fmtTripDay = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+function tripSummary(t) {
+  const days = t.days || [];
+  const first = days[0], last = days[days.length - 1];
+  const tz = t.cities?.[0]?.tz || 'UTC';
+  const today = TODAY_OVERRIDE || todayIn(tz);
+  let status = 'empty', toGo = 0;
+  if (first) {
+    if (today < first.date) { status = 'before'; toGo = daysBetween(today, first.date); }
+    else if (today > last.date) status = 'after';
+    else status = 'during';
+  }
+  // stages: runs of consecutive days in the same city
+  const stages = [];
+  days.forEach((d) => { if (!stages.length || stages[stages.length - 1] !== d.city) stages.push(d.city); });
+  const name = (id) => t.cities.find((c) => c.id === id)?.name || '';
+  const places = days.reduce((n, d) => n + d.stops.filter((x) => typeof x.lat === 'number').length, 0);
+  let range = '';
+  if (first) {
+    const a = new Date(`${first.date}T00:00:00Z`), b = new Date(`${last.date}T00:00:00Z`);
+    range = first.date === last.date ? fmtTripDay.format(a)
+      : a.getUTCMonth() === b.getUTCMonth() && a.getUTCFullYear() === b.getUTCFullYear()
+      ? `${a.getUTCDate()}–${fmtTripDay.format(b)}`
+      : `${fmtTripDay.format(a).replace(/ \d{4}$/, a.getUTCFullYear() === b.getUTCFullYear() ? '' : ` ${a.getUTCFullYear()}`)} – ${fmtTripDay.format(b)}`;
+  }
+  const route = stages.length > 1 ? `${name(stages[0])} → ${name(stages[stages.length - 1])}` : name(stages[0]);
+  return { status, toGo, range, route, stages: stages.length, places, days: days.length, first: first?.date || '' };
+}
+
+/* Thumbnail: the shape of the route, drawn from the coordinates of the places. */
+function tripThumb(t) {
+  const pts = t.days.flatMap((d) => d.stops).filter((x) => typeof x.lat === 'number' && !x.arrive);
+  if (pts.length < 2) return `<span class="trip-thumb is-empty" aria-hidden="true">${icon('route')}</span>`;
+  const k = Math.cos((pts.reduce((a, p) => a + p.lat, 0) / pts.length) * Math.PI / 180);
+  const xs = pts.map((p) => p.lng * k), ys = pts.map((p) => -p.lat);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const S = 52, pad = 6, span = Math.max(maxX - minX, maxY - minY) || 1e-3, sc = (S - pad * 2) / span;
+  const ox = pad + ((S - pad * 2) - (maxX - minX) * sc) / 2, oy = pad + ((S - pad * 2) - (maxY - minY) * sc) / 2;
+  const c = pts.map((p, i) => [ox + (xs[i] - minX) * sc, oy + (ys[i] - minY) * sc]);
+  const d = c.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
+  const [sx, sy] = c[0], [ex, ey] = c[c.length - 1];
+  return `<svg class="trip-thumb" viewBox="0 0 ${S} ${S}" aria-hidden="true"><path d="${d}"/><circle class="a" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="3.2"/><circle class="b" cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="3.2"/></svg>`;
+}
+
+function renderTripsScreen() {
+  const trips = listTrips().map((t) => ({ t, s: tripSummary(t) }));
+  const rank = { during: 0, before: 1, after: 2, empty: 3 };
+  trips.sort((x, y) => rank[x.s.status] - rank[y.s.status]
+    || (x.s.status === 'after' ? y.s.first.localeCompare(x.s.first) : x.s.first.localeCompare(y.s.first)));
+  $('.trip-bar').innerHTML = `
+    <div class="trip-id">
+      <p class="trip-title">TripPlanner</p>
+      <p class="trip-range">${trips.length} ${trips.length === 1 ? 'viaggio' : 'viaggi'} su questo dispositivo</p>
+    </div>
+    <button type="button" class="btn btn-primary" data-action="import-open">${icon('upload')}<span>Importa</span></button>`;
+  const statusText = (s) => ({ during: 'In corso', before: s.toGo === 1 ? 'Domani' : `Tra ${s.toGo} giorni`, after: 'Concluso', empty: 'Senza giorni' }[s.status]);
+  $('#view').innerHTML = `
+    <header class="day-head trips-head">
+      <h1>I tuoi viaggi</h1>
+      <p class="day-summary">Tocca un viaggio per aprirlo. Ogni importazione aggiunge un viaggio, senza toccare gli altri.</p>
+    </header>
+    ${trips.length ? `<ul class="trip-list">${trips.map(({ t, s }) => `
+      <li class="trip-card${state.flashTrip === t.id ? ' is-new' : ''}${s.status === 'during' ? ' is-now' : ''}">
+        <button type="button" class="trip-open" data-action="open-trip" data-id="${esc(t.id)}">
+          ${tripThumb(t)}
+          <span class="trip-card-body">
+            <span class="trip-card-title">${esc(t.title || 'Viaggio senza titolo')}</span>
+            <span class="trip-card-meta"><span class="pill pill-${s.status === 'during' ? 'now' : s.status === 'before' ? 'next' : 'past'}">${esc(statusText(s))}</span>${esc(s.range)}${s.range ? ' · ' : ''}${s.days} ${s.days === 1 ? 'giorno' : 'giorni'}</span>
+            <span class="trip-card-route">${esc(s.route)}${s.stages > 1 ? ` · ${s.stages} tappe` : ''}${s.places ? ` · ${s.places} luoghi` : ''}</span>
+          </span>
+          ${icon('chevron', 'trip-card-go')}
+        </button>
+        <div class="trip-card-actions">
+          <button type="button" class="icon-btn" data-action="trip-export" data-id="${esc(t.id)}" aria-label="Esporta “${esc(t.title)}”">${icon('download')}</button>
+          <button type="button" class="icon-btn" data-action="trip-delete" data-id="${esc(t.id)}" aria-label="Elimina “${esc(t.title)}”">${icon('trash')}</button>
+        </div>
+      </li>`).join('')}</ul>` : `<div class="empty"><h2>Nessun viaggio</h2><p>Importa un file .json esportato da TripPlanner per iniziare.</p></div>`}
+    <button type="button" class="trip-import" data-action="import-open">
+      ${icon('upload')}
+      <span><strong>Importa un viaggio</strong><span>Scegli un file .json, oppure trascinalo qui</span></span>
+    </button>
+    ${!hasDefault() ? `<button type="button" class="link-btn trips-restore" data-action="add-default">${icon('plus')}<span>Aggiungi di nuovo “Portogallo in agosto”</span></button>` : ''}`;
+  if (state.flashTrip) {
+    const el = document.querySelector('.trip-card.is-new');
+    el?.scrollIntoView({ block: 'center' });
+    state.flashTrip = null;
+  }
+}
+
+function exportTrip(t) {
+  const blob = new Blob([JSON.stringify(t, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  Object.assign(document.createElement('a'), { href: url, download: `${String(t.title || 'viaggio').replace(/\W+/g, '-').toLowerCase()}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  if (t.days.some((d) => d.stops.some((x) => x.booking?.docs?.length))) toast('Esportato. I documenti allegati restano su questo dispositivo.');
+}
+
+function openTrip(id) {
+  const t = getTrip(id);
+  if (!t) { toast('Viaggio non trovato'); render(); return; }
+  state.trip = t; setActive(id);
+  Object.assign(state, { screen: 'trip', editing: false, activeStop: null, ovFocus: null, shareStatus: null, picking: null });
+  state.openBookings.clear();
+  state.dayIndex = tripPhase().index;
+  state.view = tripPhase().phase === 'during' ? 'oggi' : 'panoramica';
+  history.pushState({ trip: id }, '', `#${state.view}`); // the "back" button returns to the panel
+  render(); dayMap.refresh();
+  $('.pane').scrollTop = 0; window.scrollTo({ top: 0 });
+}
+
+function goToTrips({ flash = null } = {}) {
+  if (state.editing) { if (state.picking) { dayMap.cancelPick(); state.picking = null; } cleanupBookings(); state.editing = false; }
+  state.screen = 'trips'; state.flashTrip = flash;
+  history.replaceState(null, '', location.pathname + location.search);
+  render();
+  $('.pane').scrollTop = 0; window.scrollTo({ top: 0 });
+}
+
+// "Back" button of the browser/phone: from the trip to the panel and vice versa
+window.addEventListener('popstate', () => {
+  if (READ_ONLY) return;
+  const h = location.hash.slice(1);
+  if (!h && state.screen === 'trip') goToTrips();
+  else if (VIEWS.includes(h) && state.screen === 'trips') openTrip(activeTripId() || listTrips()[0]?.id);
+});
+
 /* ---------- Start ---------- */
 
 render();
@@ -1261,10 +1395,10 @@ async function importFromUrl(path) {
     if (!res.ok) throw new Error(res.status === 404 ? 'File non trovato sul sito' : `Errore ${res.status}`);
     const t = await res.json();
     if (!Array.isArray(t.days) || !Array.isArray(t.cities)) throw new Error('Il file non è un viaggio di TripPlanner');
-    if (!confirm(`Sostituire “${state.trip.title}” con “${t.title}”?`)) { clean(); return; }
-    state.trip = t; saveTrip(); state.dayIndex = tripPhase().index; state.view = 'oggi';
-    clean(); render();
-    toast(`Viaggio importato: ${t.title}`);
+    clean();
+    const newId = addTrip({ ...t, edited: true });
+    goToTrips({ flash: newId });
+    toast(`Viaggio aggiunto: ${t.title}`);
   } catch (e) {
     clean();
     toast(`Importazione non riuscita: ${e.message}`);

@@ -493,6 +493,53 @@ a.link-btn:hover span, a.link-btn:hover { text-decoration: underline; }
 .app.is-editing .tabbar { display: none; }
 .app.is-editing .pane { padding-bottom: 40px; }
 
+/* ---------- Trips panel ---------- */
+
+.app[data-screen="trips"] .map-area,
+.app[data-screen="trips"] .tabbar,
+.app[data-screen="trips"] .day-picker { display: none !important; }
+.app[data-screen="trips"] .pane { padding-bottom: 40px; }
+.trip-back { margin: 0 -6px 0 -8px; color: var(--ink-2); }
+.trip-back .i { width: 22px; height: 22px; }
+.trips-head { padding-top: 18px; }
+.trip-list { display: grid; gap: 10px; }
+.trip-card {
+  display: flex; align-items: stretch; background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow);
+  transition: box-shadow .25s var(--ease);
+}
+.trip-card.is-now { box-shadow: 0 0 0 1.5px #86C9A0, var(--shadow); }
+.trip-card.is-new { animation: trip-new 1.8s var(--ease) both; }
+@keyframes trip-new { from { box-shadow: 0 0 0 3px var(--blue), var(--shadow); } to { box-shadow: 0 0 0 0 transparent, var(--shadow); } }
+.trip-open {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 14px 10px 14px 14px; text-align: left;
+  border-radius: var(--radius) 0 0 var(--radius); transition: background-color .18s var(--ease);
+}
+.trip-open:hover { background: #FAFBFC; }
+.trip-thumb { width: 52px; height: 52px; flex: none; border-radius: var(--radius-s); background: var(--bg); }
+.trip-thumb path { fill: none; stroke: var(--blue); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.trip-thumb .a { fill: var(--surface); stroke: var(--blue); stroke-width: 2; }
+.trip-thumb .b { fill: var(--blue); }
+.trip-thumb.is-empty { display: grid; place-items: center; color: var(--ink-subtle); }
+.trip-card-body { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.trip-card-title { font-size: 18px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; text-wrap: balance; }
+.pill-past { background: var(--bg); color: var(--ink-3); }
+.trip-card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.trip-card-route { font-size: 13px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trip-card-go { width: 18px; height: 18px; color: var(--ink-subtle); flex: none; }
+.trip-card-actions { display: flex; flex-direction: column; justify-content: center; padding: 4px; border-left: 1px solid var(--line); }
+.trip-card-actions .icon-btn { color: var(--ink-3); }
+.trip-import {
+  width: 100%; margin-top: 12px; display: flex; align-items: center; gap: 14px; padding: 16px;
+  border: 1.5px dashed var(--line-2); border-radius: var(--radius); text-align: left; color: var(--blue-ink);
+  transition: background-color .18s var(--ease), border-color .18s var(--ease);
+}
+.trip-import:hover { background: var(--blue-weak); border-color: var(--blue-soft); }
+.trip-import .i { width: 24px; height: 24px; flex: none; }
+.trip-import > span { display: grid; gap: 2px; }
+.trip-import strong { font-size: 16px; font-weight: 650; color: var(--ink); }
+.trip-import span span { font-size: 13px; color: var(--ink-3); }
+.trips-restore { margin-top: 10px; gap: 6px; }
+
 /* ---------- File drop ---------- */
 
 .drop-overlay {
@@ -614,6 +661,9 @@ a.link-btn:hover span, a.link-btn:hover { text-decoration: underline; }
   .trip-title { font-size: 18px; }
   .map-area, .app[data-view="mappa"] .map-area, .app[data-view="panoramica"] .map-area { grid-area: map; position: relative; height: 100dvh; }
   .map-expand { display: none; }
+  .app[data-screen="trips"] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "side"; }
+  .app[data-screen="trips"] .sidebar { width: 100%; max-width: 760px; justify-self: center; box-shadow: none; background: var(--bg); }
+  .app[data-screen="trips"] .trip-bar { background: var(--bg); padding-top: 24px; }
   .daymap-schema { padding: 24px; }
   .pane {
     flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
