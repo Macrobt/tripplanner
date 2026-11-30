@@ -25,7 +25,10 @@ const PALETTE = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17
 const INK = { '#257de0': '#fff', '#f47230': '#111827', '#00b894': '#111827', '#f2a600': '#111827', '#ee7fac': '#111827', '#008a17': '#fff', '#6a4ce2': '#fff', '#ec4647': '#111827' };
 
 const params = new URLSearchParams(location.search);
-const ADMIN_URL = params.has('admin');
+// ?admin = admin panel. ?admin/1 = admin panel + winning destination section (hidden otherwise).
+// The browser reads "?admin/1" as a parameter named "admin/1": both forms are recognized.
+const SECRET_URL = params.has('admin/1') || params.get('admin') === '1';
+const ADMIN_URL = params.has('admin') || SECRET_URL;
 const SPIN_MS = 7000;
 
 const device = (() => {
@@ -312,6 +315,7 @@ function renderAdmin(g) {
   const drawn = !!st.draw;
   slot.innerHTML = `<section class="card admin" aria-label="Controlli admin">
       <h2>${icon('key')} Controlli admin</h2>
+      ${SECRET_URL ? `
       <form class="tool pref-form" novalidate>
         <label class="field"><span>Destinazione vincente</span><input name="pref" autocomplete="off" placeholder="Vuoto = estrazione casuale"></label>
         <div class="btn-row">
@@ -319,26 +323,26 @@ function renderAdmin(g) {
           <button type="button" class="btn btn-ghost" data-a="pref-clear">Estrazione casuale</button>
         </div>
       </form>
-      <p class="badge">Estrazione: <strong id="mode">…</strong></p>
+      <p class="badge">Estrazione: <strong id="mode">…</strong></p>` : ''}
       <div class="btn-row">
         ${!st.closed ? `<button type="button" class="btn btn-ghost" data-a="close">${icon('lock')}<span>Chiudi le proposte</span></button>`
           : `<button type="button" class="btn btn-ghost" data-a="reopen">${icon('unlock')}<span>Riapri le proposte</span></button>`}
         <button type="button" class="btn btn-danger" data-a="reset">${icon('reset')}<span>Nuova roulette</span></button>
       </div>
-      <p class="muted">La roulette si gira dalla pagina normale, quando le proposte sono chiuse. Proposte e destinazione vincente restano valide 12 ore dall’invio: impostale e girate la roulette nella stessa giornata.</p>
+      <p class="muted">La roulette si gira dalla pagina normale, quando le proposte sono chiuse. ${SECRET_URL ? 'Proposte e destinazione vincente restano valide' : 'Le proposte restano valide'} 12 ore dall’invio: raccoglietele e girate la roulette nella stessa giornata.</p>
       <details>
-        <summary>Strumenti: vincitore e password</summary>
+        <summary>${SECRET_URL ? 'Strumenti: vincitore e password' : 'Strumenti: password'}</summary>
         <div class="tool">
-          <label class="field"><span>Destinazione da far uscire</span><input name="win" autocomplete="off" placeholder="Es. Perù"></label>
+          ${SECRET_URL ? `<label class="field"><span>Destinazione da far uscire</span><input name="win" autocomplete="off" placeholder="Es. Perù"></label>
           <button type="button" class="btn btn-ghost" data-a="obf">Genera il valore per config.json</button>
-          <code id="obf-out">Il valore cifrato comparirà qui. Copialo nel campo "vincitore" di roulette/config.json; lascia "" per l’estrazione casuale.</code>
+          <code id="obf-out">Il valore cifrato comparirà qui. Copialo nel campo "vincitore" di roulette/config.json; lascia "" per l’estrazione casuale.</code>` : ''}
           <label class="field"><span>Nuova password admin</span><input name="newpwd" type="password" autocomplete="new-password"></label>
           <button type="button" class="btn btn-ghost" data-a="hash">Genera l’impronta per config.json</button>
           <code id="hash-out">L’impronta comparirà qui: va nel campo "adminHash".</code>
         </div>
       </details>
     </section>`;
-  presetWinner().then((w) => { const el = $('#mode'); if (el) el.textContent = w ? `guidata (${w})` : 'casuale'; });
+  if (SECRET_URL) presetWinner().then((w) => { const el = $('#mode'); if (el) el.textContent = w ? `guidata (${w})` : 'casuale'; });
 }
 
 /* Preset winner: the one from the admin page if set, otherwise the "vincitore" field of config.json. */
@@ -385,7 +389,7 @@ document.addEventListener('submit', async (e) => {
       toast(`Proposta inviata: ${destinazione}`);
     } catch { toast('Invio non riuscito: controlla la connessione e riprova'); btn.disabled = false; }
   } else if (f.classList.contains('pref-form')) {
-    if (!st.admin) return;
+    if (!st.admin || !SECRET_URL) return;
     const v = String(new FormData(f).get('pref') || '').trim();
     const btn = f.querySelector('[type="submit"]'); btn.disabled = true;
     try {
@@ -411,7 +415,7 @@ document.addEventListener('click', async (e) => {
   else if (a === 'close') act(() => publish({ tipo: 'chiusura' }), 'Proposte chiuse');
   else if (a === 'reopen') act(() => publish({ tipo: 'riapertura' }), 'Proposte riaperte');
   else if (a === 'spin') { if (!st.draw) act(doSpin); }
-  else if (a === 'pref-clear') act(() => publish({ tipo: 'preferenza', valore: '', sessione: 'tutte' }), 'Estrazione casuale');
+  else if (a === 'pref-clear' && SECRET_URL) act(() => publish({ tipo: 'preferenza', valore: '', sessione: 'tutte' }), 'Estrazione casuale');
   else if (a === 'reset') {
     if (confirm('Iniziare una nuova roulette? Le proposte attuali spariranno per tutti.')) act(() => publish({ tipo: 'nuova', sessione: `s${Date.now().toString(36)}` }), 'Nuova roulette pronta');
   } else if (a === 'remove') {
