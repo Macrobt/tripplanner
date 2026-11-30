@@ -12,3 +12,6 @@ desktop.ini
 # Editor
 .vscode/
 .idea/
+
+# Personal trips (not to be published in the public repository)
+viaggi/

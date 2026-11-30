@@ -1,12 +1,16 @@
-// Map of the day: MapLibre GL + OpenFreeMap vector tiles (style in mapstyle.js) when online,
-// SVG diagram of the stops offline.
+// Trip map: MapLibre GL + OpenFreeMap vector tiles (style in mapstyle.js) when online,
+// SVG diagram of the stops offline. Two modes:
+//  - day: the stops of one day, blue route (grey for the parts already done);
+//  - overview: the whole trip, legs colored by stage and progressive numbers.
 import { icon } from './icons.js';
 import { loadMapStyle } from './mapstyle.js';
 const BLUE = '#2563EB', GREY = '#9CA3AF';
-const MIN_SEP = 32; // minimum distance in px between two pins
+// Side panel layout (desktop and landscape phone): the same query as the CSS.
+export const WIDE_QUERY = '(min-width: 960px), (orientation: landscape) and (min-width: 640px) and (max-height: 600px)';
 
 // Pushes apart points that are too close (positions in px). Returns offsets {dx, dy}.
-function relax(pts, minSep = MIN_SEP) {
+// maxOff caps the shift, so a pin never strays far from where it really is.
+function relax(pts, minSep, maxOff = Infinity) {
   const off = pts.map(() => ({ dx: 0, dy: 0 }));
   for (let it = 0; it < 40; it++) {
     let moved = false;
@@ -26,17 +30,27 @@ function relax(pts, minSep = MIN_SEP) {
     }
     if (!moved) break;
   }
+  if (maxOff !== Infinity) {
+    off.forEach((o) => {
+      const m = Math.hypot(o.dx, o.dy);
+      if (m > maxOff) { o.dx *= maxOff / m; o.dy *= maxOff / m; }
+    });
+  }
   return off;
 }
 
-// Legs of the route: done (grey) up to the current stop, then blue.
-function legs(points) {
+// Legs of the day: grey up to the current stop, then blue.
+function dayLegs(points) {
   const out = [];
-  for (let i = 0; i < points.length - 1; i++) out.push({ a: points[i], b: points[i + 1], done: points[i + 1].st === 'done' || points[i + 1].st === 'now' });
+  for (let i = 0; i < points.length - 1; i++) {
+    const done = points[i + 1].st === 'done' || points[i + 1].st === 'now';
+    out.push({ a: points[i], b: points[i + 1], color: done ? GREY : BLUE, dash: false });
+  }
   return out;
 }
 
-const pinClass = (p, activeId) => `pin${p.st === 'done' ? ' is-done' : ''}${p.st === 'now' ? ' is-now' : ''}${p.id === activeId ? ' is-active' : ''}`;
+const pinClass = (p, activeId, small) => `pin${small ? ' pin-sm' : ''}${p.alt ? ' pin-alt' : ''}${p.st === 'done' ? ' is-done' : ''}${p.st === 'now' ? ' is-now' : ''}${p.id === activeId ? ' is-active' : ''}`;
+const pinStyle = (p) => (p.color ? ` style="--pin:${p.color};--pin-ink:${p.ink || '#FFFFFF'}"` : '');
 
 export function createDayMap(root, { onSelect } = {}) {
   root.classList.add('daymap');
@@ -50,15 +64,22 @@ export function createDayMap(root, { onSelect } = {}) {
 
   let map = null, markers = new Map();
   let mapReady = null; // promise resolved when the style is loaded
+  let mode = 'day';
   let points = [];
+  let ovLegs = [];
   let fallback = null; // center of the city when the day has no stops with a position
   let activeId = null;
   let tilesFailed = false;
 
+  const overview = () => mode === 'overview';
+  const currentLegs = () => (overview() ? ovLegs : dayLegs(points));
+  const sep = () => (overview() ? { min: 24, max: 14 } : { min: 32, max: Infinity });
+
   // ?mappa=schema forces the offline diagram (to test it without disconnecting).
   const forceSchema = new URLSearchParams(location.search).get('mappa') === 'schema';
   const canUseLive = () => !forceSchema && navigator.onLine && window.maplibregl && !tilesFailed;
-  const isDesktop = () => window.matchMedia('(min-width: 960px)').matches;
+  const isDesktop = () => window.matchMedia(WIDE_QUERY).matches;
+  const topPad = () => (isDesktop() ? 48 : 100); // on the phone the trip bar floats over the map
 
   function fail() {
     if (tilesFailed) return;
@@ -73,10 +94,20 @@ export function createDayMap(root, { onSelect } = {}) {
         map = new window.maplibregl.Map({
           container: live, style, center: [135.76, 35.0], zoom: 4,
           attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false,
-          scrollZoom: false, cooperativeGestures: false, fadeDuration: 0,
+          scrollZoom: isDesktop(), cooperativeGestures: false, fadeDuration: 0,
         });
       } catch { fail(); return; } // WebGL not available
       map.touchZoomRotate.disableRotation();
+      // Wheel zoom: on desktop the map sits still beside the panel, so the wheel zooms it.
+      // On narrow screens the map scrolls with the page: the wheel stays for scrolling,
+      // and you zoom with the pinch or the +/- buttons.
+      const wheel = window.matchMedia(WIDE_QUERY);
+      wheel.addEventListener('change', (q) => (q.matches ? map.scrollZoom.enable() : map.scrollZoom.disable()));
+      // The OpenFreeMap style references a few icons that its sprite lacks (e.g. "ferry_terminal",
+      // "office"): an empty icon avoids the console warnings without showing anything.
+      map.on('styleimagemissing', (e) => {
+        if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) });
+      });
       map.addControl(new window.maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
       // Own attribution: always collapsed on the "i" button until touched (MapLibre's reopens itself).
       const attrib = document.createElement('details');
@@ -89,10 +120,14 @@ export function createDayMap(root, { onSelect } = {}) {
       map.on('load', () => {
         loaded = true;
         map.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-        map.addLayer({ id: 'route-case', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: { 'line-color': '#FFFFFF', 'line-width': 9 } });
-        map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: { 'line-color': ['case', ['get', 'done'], GREY, BLUE], 'line-width': 5 } });
+        const lineLayout = { 'line-cap': 'round', 'line-join': 'round' };
+        map.addLayer({ id: 'route-case', type: 'line', source: 'route', layout: lineLayout,
+          paint: { 'line-color': '#FFFFFF', 'line-width': ['case', ['get', 'dash'], 6, 9] } });
+        map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: lineLayout, filter: ['!', ['get', 'dash']],
+          paint: { 'line-color': ['get', 'color'], 'line-width': 5 } });
+        // Overnight transfers in the overview: thinner, dashed line.
+        map.addLayer({ id: 'route-dash', type: 'line', source: 'route', layout: { 'line-join': 'round' }, filter: ['get', 'dash'],
+          paint: { 'line-color': ['get', 'color'], 'line-width': 3, 'line-dasharray': [1.5, 1.5] } });
         map.on('move', declutter);
         resolve(map);
       });
@@ -104,11 +139,22 @@ export function createDayMap(root, { onSelect } = {}) {
   function declutter() {
     if (!map || !points.length) return;
     const px = points.map((p) => map.project([p.lng, p.lat]));
-    const off = relax(px);
+    const { min, max } = sep();
+    const off = relax(px, min, max);
     points.forEach((p, i) => {
       const el = markers.get(p.id)?.getElement()?.querySelector('.pin');
       if (el) el.style.translate = `${off[i].dx.toFixed(1)}px ${off[i].dy.toFixed(1)}px`;
     });
+  }
+
+  function fitTo(pts, animate = false) {
+    if (!map || !pts.length) return;
+    const opts = { padding: { top: topPad(), bottom: 40, left: 48, right: 60 }, maxZoom: overview() ? 14 : 16, duration: animate && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 600 : 0 };
+    if (pts.length === 1) map.easeTo({ center: [pts[0].lng, pts[0].lat], zoom: overview() ? 13 : 15, duration: opts.duration });
+    else {
+      const lngs = pts.map((p) => p.lng), lats = pts.map((p) => p.lat);
+      map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], opts);
+    }
   }
 
   async function renderLive() {
@@ -117,31 +163,25 @@ export function createDayMap(root, { onSelect } = {}) {
     if (!m || !canUseLive()) return;
     m.resize();
     markers.forEach((mk) => mk.remove()); markers.clear();
-    m.getSource('route').setData({ type: 'FeatureCollection', features: legs(points).map(({ a, b, done }) => ({
-      type: 'Feature', properties: { done }, geometry: { type: 'LineString', coordinates: [[a.lng, a.lat], [b.lng, b.lat]] },
+    m.getSource('route').setData({ type: 'FeatureCollection', features: currentLegs().map(({ a, b, color, dash }) => ({
+      type: 'Feature', properties: { color, dash: !!dash }, geometry: { type: 'LineString', coordinates: [[a.lng, a.lat], [b.lng, b.lat]] },
     })) });
     if (!points.length) {
       m.jumpTo({ center: fallback ? [fallback[1], fallback[0]] : [135.76, 35.0], zoom: fallback ? 12 : 4 });
       return;
     }
+    const small = overview();
     points.forEach((p) => {
       const el = document.createElement('button');
       el.type = 'button';
       el.className = 'pin-wrap';
       el.setAttribute('aria-label', `${p.n}. ${p.name}`);
-      el.innerHTML = `<span class="${pinClass(p, activeId)}">${p.n}</span>`;
+      el.innerHTML = `<span class="${pinClass(p, activeId, small)}"${pinStyle(p)}>${p.n}</span>`;
       el.style.zIndex = p.st === 'now' || p.st === 'next' || p.id === activeId ? 2 : 1;
       el.addEventListener('click', (e) => { e.stopPropagation(); onSelect && onSelect(p.id); });
       markers.set(p.id, new window.maplibregl.Marker({ element: el }).setLngLat([p.lng, p.lat]).addTo(m));
     });
-    // On the phone the trip bar floats over the top of the map: leave it room.
-    const top = isDesktop() ? 48 : 100;
-    if (points.length === 1) m.jumpTo({ center: [points[0].lng, points[0].lat], zoom: 15 });
-    else {
-      const lngs = points.map((p) => p.lng), lats = points.map((p) => p.lat);
-      m.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
-        { padding: { top, bottom: 40, left: 48, right: 60 }, maxZoom: 16, duration: 0 });
-    }
+    fitTo(points);
     declutter();
   }
 
@@ -163,24 +203,26 @@ export function createDayMap(root, { onSelect } = {}) {
     const raw = points.map((p, i) => (points.length === 1
       ? { x: W / 2, y: padTop + boxH / 2 }
       : { x: ox + (xs[i] - minX) * s, y: oy + (ys[i] - minY) * s }));
-    const off = relax(raw);
+    const { min, max } = sep();
+    const off = relax(raw, min, max);
     const pos = points.map((p, i) => ({ ...p, x: raw[i].x + off[i].dx, y: raw[i].y + off[i].dy }));
     const byId = Object.fromEntries(pos.map((p) => [p.id, p]));
-    const legSvg = legs(points).map(({ a, b, done }) => {
+    const r = overview() ? 12 : 14;
+    const legSvg = currentLegs().map(({ a, b, color, dash }) => {
       const A = byId[a.id], B = byId[b.id];
-      return `<line x1="${A.x.toFixed(1)}" y1="${A.y.toFixed(1)}" x2="${B.x.toFixed(1)}" y2="${B.y.toFixed(1)}" class="leg-case"/>
-              <line x1="${A.x.toFixed(1)}" y1="${A.y.toFixed(1)}" x2="${B.x.toFixed(1)}" y2="${B.y.toFixed(1)}" class="leg${done ? ' is-done' : ''}"/>`;
+      const c = `x1="${A.x.toFixed(1)}" y1="${A.y.toFixed(1)}" x2="${B.x.toFixed(1)}" y2="${B.y.toFixed(1)}"`;
+      return `<line ${c} class="leg-case${dash ? ' is-dash' : ''}"/><line ${c} class="leg${dash ? ' is-dash' : ''}" style="stroke:${color}"/>`;
     }).join('');
     const order = [...pos].sort((a, b) => (a.st === 'now' || a.st === 'next' ? 1 : 0) - (b.st === 'now' || b.st === 'next' ? 1 : 0));
     schema.innerHTML = `
-      <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Schema delle tappe del giorno">
+      <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${overview() ? 'Schema del viaggio' : 'Schema delle tappe del giorno'}">
         <defs><pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#E2E5EA" stroke-width="1"/></pattern></defs>
         <rect width="${W}" height="${H}" fill="url(#grid)"/>
         ${legSvg}
         ${order.map((p) => `
-          <g class="schema-pt${p.st === 'done' ? ' is-done' : ''}${p.st === 'now' ? ' is-now' : ''}${p.id === activeId ? ' is-active' : ''}" data-id="${p.id}" tabindex="0" role="button" aria-label="${p.n}. ${escapeAttr(p.name)}">
-            <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="14"/>
-            <text x="${p.x.toFixed(1)}" y="${(p.y + 4.6).toFixed(1)}" text-anchor="middle">${p.n}</text>
+          <g class="schema-pt${overview() ? ' is-sm' : ''}${p.st === 'done' ? ' is-done' : ''}${p.st === 'now' ? ' is-now' : ''}${p.id === activeId ? ' is-active' : ''}" data-id="${p.id}" tabindex="0" role="button" aria-label="${p.n}. ${escapeAttr(p.name)}">
+            <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r}"${p.color ? ` style="fill:${p.color}"` : ''}/>
+            <text x="${p.x.toFixed(1)}" y="${(p.y + (overview() ? 4 : 4.6)).toFixed(1)}" text-anchor="middle"${p.ink ? ` style="fill:${p.ink}"` : ''}>${p.n}</text>
           </g>`).join('')}
       </svg>`;
     schema.querySelectorAll('.schema-pt').forEach((g) => {
@@ -196,10 +238,10 @@ export function createDayMap(root, { onSelect } = {}) {
     const missing = points.length === 0;
     if (!useLive) {
       status.hidden = false;
-      status.innerHTML = `${icon('offline')}<span>${missing ? 'Senza rete. Nessuna tappa con posizione oggi.' : 'Senza rete: schema delle tappe'}</span>`;
+      status.innerHTML = `${icon('offline')}<span>${missing ? 'Senza rete. Nessuna tappa con posizione.' : overview() ? 'Senza rete: schema del viaggio' : 'Senza rete: schema delle tappe'}</span>`;
     } else if (missing) {
       status.hidden = false;
-      status.innerHTML = `${icon('place')}<span>Nessuna tappa con posizione in questo giorno</span>`;
+      status.innerHTML = `${icon('place')}<span>${overview() ? 'Nessun luogo con posizione nel viaggio' : 'Nessuna tappa con posizione in questo giorno'}</span>`;
     } else {
       status.hidden = true;
     }
@@ -210,11 +252,29 @@ export function createDayMap(root, { onSelect } = {}) {
   let rt;
   window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (!canUseLive()) renderSchema(); }, 150); });
 
+  const hasPos = (s) => typeof s.lat === 'number' && typeof s.lng === 'number';
+
   return {
     setStops(stops, center = null) {
-      points = stops.filter((s) => typeof s.lat === 'number' && typeof s.lng === 'number');
+      mode = 'day';
+      points = stops.filter(hasPos);
+      ovLegs = [];
       fallback = center;
       render();
+    },
+    /* Whole trip: pts = [{id, n, name, lat, lng, color}], legs = [{a, b, color, dash}] */
+    setOverview(pts, legs) {
+      mode = 'overview';
+      points = pts.filter(hasPos);
+      ovLegs = legs;
+      fallback = null;
+      render();
+    },
+    /* Frames a group of points (a day or a stage) inside the overview. */
+    focus(ids) {
+      const set = new Set(ids);
+      const pts = points.filter((p) => set.has(p.id));
+      if (canUseLive() && map) fitTo(pts.length ? pts : points, true);
     },
     setActive(id) {
       activeId = id;

@@ -1,10 +1,10 @@
-// Offline: the app shell is served from the cache, network in the background to update it.
+// Offline: network first; when there is no connection the app opens from the cache.
 // Map tiles (OpenFreeMap, other origin) are not cached: offline the app shows the diagram of the stops.
 // Shared trips (shared/*.json) use network first: you always see the latest
 // published version, and the saved copy only when offline.
-const CACHE = 'tripplanner-v5';
+const CACHE = 'tripplanner-v11';
 const SHELL = [
-  './', 'index.html', 'css/app.css', 'icon.svg', 'manifest.webmanifest',
+  'index.html', 'css/app.css', 'icon.svg', 'manifest.webmanifest',
   'js/app.js', 'js/sample.js', 'js/icons.js', 'js/time.js', 'js/map.js', 'js/mapstyle.js', 'js/docs.js', 'js/share.js',
   'vendor/maplibre/maplibre-gl.js', 'vendor/maplibre/maplibre-gl.css',
 ];
@@ -33,14 +33,20 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  e.respondWith(
-    caches.open(CACHE).then(async (cache) => {
-      const cached = await cache.match(e.request, { ignoreSearch: url.pathname.endsWith('/') || url.pathname.endsWith('index.html') });
-      const network = fetch(e.request).then((res) => {
-        if (res.ok) cache.put(e.request, res.clone());
-        return res;
-      }).catch(() => cached);
-      return cached || network;
-    }),
-  );
+  // App files: network first, so after every update you see the new version right away;
+  // the cache is used only offline (or if the network does not answer within 4 seconds).
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const key = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname;
+    try {
+      const res = await Promise.race([
+        fetch(e.request, { cache: 'no-cache' }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000)),
+      ]);
+      if (res.ok) cache.put(key, res.clone());
+      return res;
+    } catch {
+      return (await cache.match(key)) || (await cache.match(e.request, { ignoreSearch: true })) || Response.error();
+    }
+  })());
 });

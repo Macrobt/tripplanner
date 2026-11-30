@@ -12,6 +12,7 @@ import {
   publishToGitHub, unpublishFromGitHub, MAX_BUNDLE_BYTES, SHARE_DIR,
 } from './share.js';
 
+const APP_VERSION = '2026.11.30-11'; // update on every release: it is shown in Altro
 const STORE_KEY = 'tripplanner.trip.v1';
 const params = new URLSearchParams(location.search);
 // Companion link: ?v=<id>#k=<key>. The trip arrives encrypted from shared/<id>.json.
@@ -69,7 +70,7 @@ function tripPhase() {
 
 /* ---------- State ---------- */
 
-const VIEWS = ['oggi', 'mappa', 'prenotazioni', 'altro'];
+const VIEWS = ['oggi', 'panoramica', 'mappa', 'prenotazioni', 'altro'];
 const hashView = location.hash.slice(1);
 
 const state = {
@@ -83,6 +84,7 @@ const state = {
   shared: SHARED ? { status: 'loading', publishedAt: loadSharedCache()?.publishedAt || null } : null,
   // Organizer: outcome of the last publish { kind: 'busy' | 'ok' | 'error', msg }
   shareStatus: null,
+  ovFocus: null, // overview: 'stage:N' or 'day:N' framed on the map
 };
 state.dayIndex = tripPhase().index;
 { // ?giorno=N opens directly on day N (1-based)
@@ -90,6 +92,7 @@ state.dayIndex = tripPhase().index;
   if (Number.isInteger(g) && g >= 1 && g <= state.trip.days.length) state.dayIndex = g - 1;
 }
 if (hashView === 'modifica' && !READ_ONLY) state.editing = true;
+if (!VIEWS.includes(hashView) && !params.get('giorno') && tripPhase().phase !== 'during') state.view = 'panoramica';
 
 /* ---------- Bookings: vocabulary ---------- */
 
@@ -101,21 +104,23 @@ const DEFAULT_BK_TYPE = { hotel: 'Hotel', flight: 'Volo', train: 'Treno', food: 
 
 const app = $('#app');
 app.innerHTML = `
-  <div class="trip-bar"></div>
-  <section class="map-area" aria-label="Mappa del giorno"><div id="map"></div></section>
-  <section class="pane">
-    <nav class="day-picker" aria-label="Giorni del viaggio"></nav>
-    <div id="view" tabindex="-1"></div>
-  </section>
-  <nav class="tabbar" aria-label="Sezioni">
-    ${[['oggi', 'today', 'Itinerario'], ['mappa', 'map', 'Mappa'], ['prenotazioni', 'ticket', 'Prenotazioni'], ['altro', 'more', 'Altro']]
-      .map(([v, i, l]) => `<button type="button" data-view="${v}" class="tab tab-${v}">${icon(i)}<span>${l}</span></button>`).join('')}
-  </nav>
+  <section class="map-area" aria-label="Mappa"><div id="map"></div><button type="button" class="map-expand" data-action="map-expand"></button></section>
+  <aside class="sidebar">
+    <div class="trip-bar"></div>
+    <nav class="tabbar" aria-label="Sezioni">
+      ${[['panoramica', 'route', 'Panoramica'], ['oggi', 'today', 'Itinerario'], ['prenotazioni', 'ticket', 'Prenotazioni'], ['altro', 'more', 'Altro']]
+        .map(([v, i, l]) => `<button type="button" data-view="${v}" class="tab tab-${v}">${icon(i)}<span>${l}</span></button>`).join('')}
+    </nav>
+    <section class="pane">
+      <nav class="day-picker" aria-label="Giorni del viaggio"></nav>
+      <div id="view" tabindex="-1"></div>
+    </section>
+  </aside>
   <div class="toast" role="status" aria-live="polite"></div>
   <datalist id="bk-types">${BK_TYPES.map((t) => `<option value="${t}">`).join('')}</datalist>
   <datalist id="bk-keys">${BK_KEYS.map((t) => `<option value="${t}">`).join('')}</datalist>`;
 
-const dayMap = createDayMap($('#map'), { onSelect: selectStop });
+const dayMap = createDayMap($('#map'), { onSelect: (id) => (state.view === 'panoramica' ? openStopFromOverview(id) : selectStop(id)) });
 
 /* ---------- Render ---------- */
 
@@ -126,11 +131,123 @@ function render() {
   renderTripBar();
   renderDayPicker();
   renderView();
-  document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-current', t.dataset.view === state.view ? 'page' : 'false'));
-  const day = state.trip.days[state.dayIndex];
-  dayMap.setStops(day ? annotate(day).stops : [], day ? cityCenter(day.city) : null);
-  if (state.activeStop) dayMap.setActive(state.activeStop);
+  document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-current', t.dataset.view === state.view || (state.view === 'mappa' && t.dataset.view === 'oggi') ? 'page' : 'false'));
+  const ex = $('.map-expand');
+  const big = state.view === 'mappa';
+  ex.innerHTML = icon(big ? 'shrink' : 'expand');
+  ex.setAttribute('aria-label', big ? 'Riduci la mappa' : 'Ingrandisci la mappa');
+  ex.setAttribute('aria-pressed', String(big));
+  if (state.view === 'panoramica') {
+    const ov = overviewModel();
+    dayMap.setOverview(ov.points, ov.legs);
+    if (state.ovFocus) dayMap.focus(ov.focusIds(state.ovFocus));
+  } else {
+    const day = state.trip.days[state.dayIndex];
+    dayMap.setStops(day ? annotate(day).stops : [], day ? cityCenter(day.city) : null);
+    if (state.activeStop) dayMap.setActive(state.activeStop);
+  }
   hydrateDocs();
+}
+
+/* ---------- Overview: the whole trip by stages ---------- */
+
+// Categorical palette (dataviz reference, fixed order, validated on the map ground #F8F9FA:
+// adjacent CVD ΔE ≥ 11.8, normal vision ≥ 20.5). Identity is never only color: numbers and legend.
+const STAGE_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+
+// Number ink on the pin: dark on light hues, white on dark ones (the higher contrast).
+function inkFor(hex) {
+  const lum = (h) => {
+    const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const L = lum(hex);
+  return (1.05 / (L + 0.05)) >= ((L + 0.05) / (lum('#111827') + 0.05)) ? '#FFFFFF' : '#111827';
+}
+
+/* Stages = runs of consecutive days in the same city (as in the day picker).
+   Progressive numbers only for places with a position, in trip order. */
+function overviewModel() {
+  const t = state.trip;
+  const stages = [];
+  t.days.forEach((d, i) => {
+    const last = stages[stages.length - 1];
+    if (last && last.city === d.city) last.days.push(i);
+    else stages.push({ city: d.city, days: [i] });
+  });
+  const points = [];
+  const byDay = new Map();
+  stages.forEach((st, si) => {
+    st.color = STAGE_COLORS[si % STAGE_COLORS.length];
+    st.alt = si >= STAGE_COLORS.length; // beyond 8 stages: same hue, ringed pin (second encoding)
+    st.name = t.cities.find((c) => c.id === st.city)?.name || '—';
+    st.ids = [];
+    st.days.forEach((di) => {
+      const ids = [];
+      t.days[di].stops.forEach((s) => {
+        if (typeof s.lat !== 'number' || typeof s.lng !== 'number') return;
+        const pt = { id: s.id, name: s.name || 'Tappa senza nome', lat: s.lat, lng: s.lng, n: points.length + 1, color: st.color, ink: inkFor(st.color), alt: st.alt, day: di };
+        points.push(pt); ids.push(s.id); st.ids.push(s.id);
+      });
+      byDay.set(di, ids);
+    });
+  });
+  const legs = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i], b = points[i + 1];
+    legs.push({ a, b, color: b.color, dash: a.day !== b.day });
+  }
+  const range = (ids) => {
+    const ns = ids.map((id) => points.find((p) => p.id === id).n);
+    return ns.length ? (ns.length === 1 ? `luogo ${ns[0]}` : `luoghi ${ns[0]}–${ns[ns.length - 1]}`) : 'nessun luogo';
+  };
+  const focusIds = (key) => {
+    const [kind, idx] = key.split(':');
+    return kind === 'stage' ? stages[Number(idx)]?.ids || [] : byDay.get(Number(idx)) || [];
+  };
+  return { stages, points, legs, byDay, range, focusIds };
+}
+
+function viewOverview() {
+  const t = state.trip;
+  if (!t.days.length) return `<div class="empty"><h2>Nessun giorno</h2><p>Il viaggio non ha ancora giorni.</p></div>`;
+  const ov = overviewModel();
+  const f = state.ovFocus;
+  return `
+    <header class="day-head">
+      <h1>Panoramica</h1>
+      <p class="day-meta">${t.days.length} giorni · ${ov.stages.length} ${ov.stages.length === 1 ? 'tappa' : 'tappe'} · ${ov.points.length} luoghi sulla mappa</p>
+      <p class="day-summary ov-key"><span class="ov-key-item"><svg class="ov-key-line" viewBox="0 0 22 6" aria-hidden="true"><line x1="2" y1="3" x2="20" y2="3" stroke-width="4" stroke-linecap="round"/></svg>spostamenti del giorno</span><span class="ov-key-item"><svg class="ov-key-line" viewBox="0 0 22 6" aria-hidden="true"><line x1="1" y1="3" x2="21" y2="3" stroke-width="3" stroke-dasharray="4 3"/></svg>da un giorno al successivo</span></p>
+    </header>
+    <ol class="ov-list">${ov.stages.map((st, si) => `
+      <li class="ov-stage${st.alt ? ' is-alt' : ''}" style="--stage:${st.color};--stage-ink:${inkFor(st.color)}">
+        <button type="button" class="ov-stage-head" data-action="ov-focus" data-key="stage:${si}" aria-pressed="${f === `stage:${si}`}">
+          <span class="ov-swatch" aria-hidden="true"></span>
+          <span class="ov-stage-name">${esc(st.name)}</span>
+          <span class="ov-stage-meta">${st.days.length === 1 ? `giorno ${st.days[0] + 1}` : `giorni ${st.days[0] + 1}–${st.days[st.days.length - 1] + 1}`} · ${esc(ov.range(st.ids))}</span>
+        </button>
+        <ul class="ov-days">${st.days.map((di) => {
+          const d = t.days[di];
+          return `<li class="ov-day">
+            <button type="button" class="ov-day-focus" data-action="ov-focus" data-key="day:${di}" aria-pressed="${f === `day:${di}`}">
+              <span class="ov-day-line"><span class="ov-day-name">Giorno ${di + 1}</span><span class="ov-day-date">${esc(shortWeekday(d.date))} ${esc(dayMonth(d.date))}</span></span>
+              <span class="ov-day-range">${esc(ov.range(ov.byDay.get(di)))}</span>
+            </button>
+            <button type="button" class="link-btn" data-action="ov-open" data-day="${di}" aria-label="Apri il giorno ${di + 1}">Apri ${icon('chevron')}</button>
+          </li>`;
+        }).join('')}</ul>
+      </li>`).join('')}
+    </ol>
+    ${f ? `<button type="button" class="link-btn ov-all" data-action="ov-focus" data-key="">${icon('route')}<span>Mostra tutto il viaggio</span></button>` : ''}`;
+}
+
+function openStopFromOverview(id) {
+  const di = state.trip.days.findIndex((d) => d.stops.some((s) => s.id === id));
+  if (di < 0) return;
+  state.dayIndex = di; state.view = 'oggi'; state.ovFocus = null; state.openBookings.clear();
+  if (!SHARED) history.replaceState(null, '', location.pathname + location.search);
+  render();
+  selectStop(id);
 }
 
 /* Documents: object URLs created from IndexedDB after every render. */
@@ -241,6 +358,7 @@ function renderView() {
   if (SHARED && !state.trip.days.length) v.innerHTML = viewSharedStatus();
   else if (state.view === 'prenotazioni') v.innerHTML = viewBookings();
   else if (state.view === 'altro') v.innerHTML = viewMore();
+  else if (state.view === 'panoramica') v.innerHTML = viewOverview();
   else v.innerHTML = viewDay();
 }
 
@@ -449,7 +567,7 @@ function viewMore() {
   const t = state.trip;
   const cities = t.cities.map((c) => {
     const ds = t.days.map((d, i) => (d.city === c.id ? i + 1 : null)).filter(Boolean);
-    return ds.length ? `<li><strong>${esc(c.name)}</strong><span>${ds.length === 1 ? `giorno ${ds[0]}` : `giorni ${ds[0]}–${ds[ds.length - 1]}`} · ${esc(utcOffsetLabel(c.tz))}</span></li>` : '';
+    return ds.length ? `<li><strong>${esc(c.name)}</strong><span>${ds.length === 1 ? `giorno ${ds[0]}` : `giorni ${ds[0]}–${ds[ds.length - 1]}`} · ${esc(utcOffsetLabel(c.tz, t.days.find((d) => d.city === c.id)?.date))}</span></li>` : '';
   }).join('');
   return `
     <header class="day-head"><h1>${esc(t.title)}</h1><p class="day-summary">${t.days.length} giorni${t.travellers ? ` · ${t.travellers} viaggiatori` : ''}</p></header>
@@ -458,6 +576,7 @@ function viewMore() {
     <section class="more-sec">
       <h2>Offline</h2>
       <p class="more-text" id="offline-status">${navigator.serviceWorker?.controller ? 'Itinerario, codici e documenti allegati sono salvati su questo dispositivo e si consultano anche senza rete.' : 'Al primo caricamento online l’itinerario viene salvato per l’uso senza rete.'}</p>
+      <p class="share-meta">Versione dell’app ${APP_VERSION}</p>
     </section>
     ${SHARED ? `
     <section class="more-sec">
@@ -718,6 +837,7 @@ app.addEventListener('click', (e) => {
     if (state.view === 'mappa') dayMap.refresh();
     $('#view').focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
+    $('.pane').scrollTop = 0; // on desktop the panel scrolls on its own
     return;
   }
   if (b.dataset.day && !b.dataset.action) {
@@ -812,6 +932,21 @@ app.addEventListener('click', (e) => {
       if (state.trip.days.some((d) => d.stops.some((x) => x.booking?.docs?.length))) toast('Esportato. I documenti allegati restano su questo dispositivo.');
       break;
     }
+    case 'map-expand':
+      state.view = state.view === 'mappa' ? 'oggi' : 'mappa';
+      render(); dayMap.refresh(); window.scrollTo({ top: 0 });
+      break;
+    case 'ov-focus': {
+      state.ovFocus = b.dataset.key || null;
+      renderView();
+      dayMap.focus(state.ovFocus ? overviewModel().focusIds(state.ovFocus) : []);
+      break;
+    }
+    case 'ov-open':
+      state.dayIndex = Number(b.dataset.day); state.view = 'oggi'; state.ovFocus = null; state.activeStop = null; state.openBookings.clear();
+      if (!SHARED) history.replaceState(null, '', location.pathname + location.search);
+      render(); $('.pane').scrollTop = 0; window.scrollTo({ top: 0 });
+      break;
     case 'publish': publish('github'); break;
     case 'publish-file': publish('file'); break;
     case 'rotate-link': rotateLink(); break;
@@ -928,6 +1063,26 @@ if (state.view === 'oggi') {
 }
 
 if (SHARED) loadShared();
+
+/* ?importa=viaggi/file.json: imports a trip from a file on the same site, without the file picker. */
+async function importFromUrl(path) {
+  const clean = () => history.replaceState(null, '', location.pathname + location.hash);
+  if (!/^[\w./-]+\.json$/.test(path) || path.includes('..')) { toast('Indirizzo di importazione non valido'); clean(); return; }
+  try {
+    const res = await fetch(path, { cache: 'no-cache' });
+    if (!res.ok) throw new Error(res.status === 404 ? 'File non trovato sul sito' : `Errore ${res.status}`);
+    const t = await res.json();
+    if (!Array.isArray(t.days) || !Array.isArray(t.cities)) throw new Error('Il file non è un viaggio di TripPlanner');
+    if (!confirm(`Sostituire “${state.trip.title}” con “${t.title}”?`)) { clean(); return; }
+    state.trip = t; saveTrip(); state.dayIndex = tripPhase().index; state.view = 'oggi';
+    clean(); render();
+    toast(`Viaggio importato: ${t.title}`);
+  } catch (e) {
+    clean();
+    toast(`Importazione non riuscita: ${e.message}`);
+  }
+}
+if (!SHARED && params.get('importa')) importFromUrl(params.get('importa'));
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

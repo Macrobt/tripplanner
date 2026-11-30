@@ -25,6 +25,8 @@
   --shadow-up: 0 -1px 0 var(--line), 0 -6px 18px rgba(17, 24, 39, .05);
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --tab-h: 64px;
+  --side-w: clamp(320px, 40vw, 460px);
+  --side-pad: 24px;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --ease: cubic-bezier(.16, 1, .3, 1);
   color-scheme: light;
@@ -60,6 +62,7 @@ ol, ul { list-style: none; }
   align-content: start;
   min-height: 100dvh;
 }
+.sidebar { display: contents; } /* on the phone its children stay in the page grid */
 .map-area { grid-area: top; height: 248px; position: relative; background: #E6E9EE; }
 .trip-bar {
   grid-area: top; align-self: start; z-index: 500;
@@ -363,6 +366,43 @@ legend { font-size: 13px; font-weight: 650; color: var(--ink); margin-bottom: 6p
 .more-sec h2 { font-size: 16px; font-weight: 650; }
 .more-text { font-size: 15px; color: var(--ink-2); max-width: 60ch; }
 
+/* Overview */
+.app[data-view="panoramica"] .day-picker { display: none; }
+.app[data-view="panoramica"] .map-area { height: min(58dvh, 520px); }
+.ov-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
+.ov-key-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ov-key-line { width: 22px; height: 6px; flex: none; stroke: var(--ink-3); }
+.ov-list { display: grid; gap: 10px; }
+.ov-stage { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+.ov-stage-head {
+  display: grid; grid-template-columns: 30px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 12px; align-items: center;
+  width: 100%; padding: 12px 14px; text-align: left; transition: background-color .18s var(--ease);
+}
+.ov-stage-head:hover { background: var(--bg); }
+.ov-stage-head[aria-pressed="true"] { background: var(--blue-weak); }
+.ov-swatch {
+  grid-row: 1 / span 2; position: relative; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--stage); box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--line-2);
+}
+.ov-stage.is-alt .ov-swatch { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
+.ov-stage-name { font-size: 18px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
+.ov-stage-meta { font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ov-days { border-top: 1px solid var(--line); }
+.ov-day { display: flex; align-items: center; gap: 4px; padding-right: 10px; }
+.ov-day + .ov-day { border-top: 1px solid var(--line); }
+.ov-day-focus {
+  flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; row-gap: 1px;
+  min-height: 44px; padding: 6px 8px 6px 56px; text-align: left; font-size: 14px;
+  transition: background-color .18s var(--ease);
+}
+.ov-day-focus:hover { background: var(--bg); }
+.ov-day-focus[aria-pressed="true"] { background: var(--blue-weak); }
+.ov-day-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; }
+.ov-day-date { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ov-day-name { font-weight: 600; }
+.ov-day-range { font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-all { margin: 12px 0 0 4px; gap: 6px; }
+
 /* Link for the companions */
 .share-sec { gap: 14px; }
 .share-sec > * { width: 100%; }
@@ -403,7 +443,7 @@ a.link-btn { text-decoration: none; }
 a.link-btn:hover span, a.link-btn:hover { text-decoration: underline; }
 .app.is-blank .map-area, .app.is-blank .day-picker { display: none; }
 .app.is-blank .pane { padding-top: 96px; }
-@media (min-width: 960px) { .app.is-blank .pane { padding-top: 0; } }
+@media (min-width: 960px), (orientation: landscape) and (min-width: 640px) and (max-height: 600px) { .app.is-blank .pane { padding-top: 0; } }
 
 .spinner {
   width: 18px; height: 18px; flex: none; border-radius: 50%;
@@ -450,6 +490,15 @@ a.link-btn:hover span, a.link-btn:hover { text-decoration: underline; }
 
 /* ---------- Map ---------- */
 
+.map-expand {
+  position: absolute; right: 10px; top: 92px; z-index: 450;
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-s);
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow);
+}
+.map-expand .i { width: 20px; height: 20px; }
+.map-expand:active { background: var(--bg); }
+.app[data-view="panoramica"] .map-expand, .app.is-blank .map-expand { display: none; }
+
 .daymap, .daymap-live, .daymap-schema { position: absolute; inset: 0; }
 .daymap-live { background: #F5F6F7; }
 .daymap-schema { background: #F7F8FA; overflow: hidden; }
@@ -457,6 +506,9 @@ a.link-btn:hover span, a.link-btn:hover { text-decoration: underline; }
 .leg-case { stroke: #fff; stroke-width: 8; stroke-linecap: round; }
 .leg { stroke: var(--blue); stroke-width: 4; stroke-linecap: round; }
 .leg.is-done { stroke: #9CA3AF; }
+.leg.is-dash { stroke-width: 2.5; stroke-dasharray: 4 4; stroke-linecap: butt; }
+.leg-case.is-dash { stroke-width: 5.5; }
+.schema-pt.is-sm text { font-size: 12px; }
 .schema-pt { cursor: pointer; }
 .schema-pt circle { fill: var(--blue); stroke: #fff; stroke-width: 2.5; }
 .schema-pt text { fill: #fff; font: 700 13px var(--font); pointer-events: none; }
@@ -475,11 +527,13 @@ a.link-btn:hover span, a.link-btn:hover { text-decoration: underline; }
 .pin-wrap { background: none; border: 0; padding: 0; cursor: pointer; border-radius: 50%; }
 .pin {
   display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
-  background: var(--blue); color: #fff; font: 700 13px/1 var(--font);
+  background: var(--pin, var(--blue)); color: var(--pin-ink, #fff); font: 700 13px/1 var(--font);
   border: 2.5px solid #fff; box-shadow: 0 2px 6px rgba(17, 24, 39, .3);
   transition: transform .2s var(--ease), translate .2s var(--ease);
 }
 .pin.is-done { background: var(--ink-subtle); }
+.pin-sm { width: 26px; height: 26px; font-size: 12px; border-width: 2px; }
+.pin-alt { box-shadow: 0 0 0 2px var(--ink), 0 2px 6px rgba(17, 24, 39, .3); }
 .pin.is-now { background: var(--green); transform: scale(1.12); }
 .pin.is-active { transform: scale(1.25); background: var(--ink); }
 .maplibregl-map { font-family: var(--font); background: #F5F6F7; }
@@ -495,32 +549,52 @@ a.link-btn:hover span, a.link-btn:hover { text-decoration: underline; }
 .map-attrib p { margin-top: 6px; padding: 6px 10px; border-radius: var(--radius-s); background: rgba(255, 255, 255, .96); box-shadow: var(--shadow); line-height: 1.4; }
 .map-attrib a { color: var(--ink-2); }
 
-/* ---------- Desktop ---------- */
+/* ---------- Desktop and landscape phone ---------- */
 
-@media (min-width: 960px) {
+@media (orientation: landscape) and (max-height: 600px) and (min-width: 640px) {
+  :root { --side-w: clamp(300px, 44vw, 400px); --side-pad: 16px; }
+  .day-head { padding-top: 12px; }
+}
+
+@media (min-width: 960px), (orientation: landscape) and (min-width: 640px) and (max-height: 600px) {
+  /* Side panel over the map, as in navigation apps: full height, scrolls on its own. */
   .app {
-    grid-template-columns: 460px minmax(0, 1fr);
-    grid-template-rows: auto auto 1fr;
-    grid-template-areas: "bar map" "tabs map" "pane map";
+    grid-template-columns: var(--side-w) minmax(0, 1fr);
+    grid-template-rows: 100dvh;
+    grid-template-areas: "side map";
+    height: 100dvh; min-height: 0; overflow: hidden;
   }
-  .trip-bar { grid-area: bar; margin: 0; border-radius: 0; box-shadow: none; background: var(--bg); padding: 20px 20px 10px 24px; }
+  .sidebar {
+    grid-area: side; display: flex; flex-direction: column; min-height: 0; min-width: 0;
+    position: relative; z-index: 10; background: var(--bg);
+    box-shadow: 1px 0 0 var(--line-2), 8px 0 28px rgba(17, 24, 39, .10);
+  }
+  .trip-bar { grid-area: auto; align-self: stretch; flex: none; margin: 0; border-radius: 0; box-shadow: none; background: var(--surface); padding: 18px 16px 10px var(--side-pad); }
   .trip-title { font-size: 18px; }
-  .map-area, .app[data-view="mappa"] .map-area { grid-area: map; position: sticky; top: 0; height: 100dvh; }
+  .map-area, .app[data-view="mappa"] .map-area, .app[data-view="panoramica"] .map-area { grid-area: map; position: relative; height: 100dvh; }
+  .map-expand { display: none; }
   .daymap-schema { padding: 24px; }
-  .pane { padding-bottom: 48px; }
-  #view { padding: 0 24px; }
-  .day-picker { padding: 12px 0 10px 24px; }
-  .tabbar {
-    grid-area: tabs; position: static; height: auto; padding: 0 24px; background: none; box-shadow: none;
-    display: flex; gap: 4px; border-bottom: 1px solid var(--line);
+  .pane {
+    flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    padding-bottom: 32px; scrollbar-gutter: stable;
   }
-  .tab { flex-direction: row; gap: 8px; font-size: 14px; padding: 12px 12px 11px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
-  .tab .i { width: 18px; height: 18px; }
+  #view { padding: 0 var(--side-pad); }
+  .day-picker { padding: 12px 0 10px var(--side-pad); box-shadow: 0 1px 0 var(--line); }
+  .tabbar {
+    flex: none; position: static; height: auto; padding: 0 calc(var(--side-pad) - 6px); background: var(--surface); box-shadow: none;
+    display: flex; gap: 2px; border-bottom: 1px solid var(--line);
+  }
+  .tab {
+    flex: 1 1 auto; min-width: 0; flex-direction: row; font-size: 14px; padding: 12px 6px 11px;
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+  }
+  .tab .i { display: none; }
+  .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tab[aria-current="page"] { border-bottom-color: var(--blue); }
   .tab-mappa { display: none; }
   .app[data-view="mappa"] #view { display: block; }
   .app.is-editing .tabbar { display: flex; }
-  .toast { bottom: 24px; left: 230px; }
+  .toast { bottom: 24px; left: calc(var(--side-w) / 2); }
   .stop:hover:not(.stop-edit) { box-shadow: 0 0 0 1px var(--line-2), var(--shadow); }
 }
 
