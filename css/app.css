@@ -540,6 +540,21 @@ a.link-btn:hover span, a.link-btn:hover { text-decoration: underline; }
 .trip-import span span { font-size: 13px; color: var(--ink-3); }
 .trips-restore { margin-top: 10px; gap: 6px; }
 
+/* New trip and editing of days */
+.new-trip, .day-edit {
+  display: grid; gap: 12px; padding: 16px; margin-bottom: 14px;
+  background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.new-trip h2 { font-size: 18px; font-weight: 650; }
+.new-trip-actions { display: flex; align-items: center; justify-content: flex-end; gap: 16px; }
+.form-error { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--red); }
+.form-error:empty { display: none; }
+.form-error .i { width: 18px; height: 18px; }
+.day-edit { background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); padding: 12px; }
+.new-city { display: grid; gap: 10px; padding: 12px; border-radius: var(--radius-s); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.trip-meta-form { display: grid; gap: 8px; width: 100%; }
+.app[data-screen="trips"] .trip-bar .btn[hidden] { display: none; }
+
 /* ---------- File drop ---------- */
 
 .drop-overlay {

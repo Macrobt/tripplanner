@@ -13,7 +13,7 @@ import {
   publishToGitHub, unpublishFromGitHub, MAX_BUNDLE_BYTES, SHARE_DIR,
 } from './share.js';
 
-const APP_VERSION = '2026.11.30-16'; // update on every release: it is shown in Altro
+const APP_VERSION = '2026.11.30-17'; // update on every release: it is shown in Altro
 const params = new URLSearchParams(location.search);
 // Companion link: ?v=<id>#k=<key>. The trip arrives encrypted from shared/<id>.json.
 const SHARED = sharedFromLocation();
@@ -88,6 +88,10 @@ const state = {
   // 'trips' = panel with the list of trips; 'trip' = the open trip. Companions see the trip only.
   screen: (READ_ONLY || VIEWS.includes(location.hash.slice(1)) || location.hash === '#modifica' || params.get('giorno')) ? 'trip' : 'trips',
   flashTrip: null, // trip just imported, highlighted in the panel
+  creating: false, // panel: form for a new trip open
+  formError: null, // error message of the open form
+  draft: {}, // values of the open form, kept when it is redrawn
+  newCityFor: null, // Modifica: index of the day where a new city is being added
 };
 state.dayIndex = tripPhase().index;
 { // ?giorno=N opens directly on day N (1-based)
@@ -297,8 +301,26 @@ function docsList(b) {
 function cityCenter(cityId) {
   const pts = state.trip.days.filter((d) => d.city === cityId)
     .flatMap((d) => d.stops).filter((s) => typeof s.lat === 'number' && !s.arrive);
-  if (!pts.length) return null;
+  if (!pts.length) {
+    const c = state.trip.cities.find((x) => x.id === cityId);
+    return c && typeof c.lat === 'number' ? [c.lat, c.lng] : null; // position of the city looked up by name
+  }
   return [pts.reduce((a, s) => a + s.lat, 0) / pts.length, pts.reduce((a, s) => a + s.lng, 0) / pts.length];
+}
+
+/* Position of a new city by name (OpenStreetMap), only as the starting center of the map. */
+async function locateCity(tripId, cityId) {
+  const t = tripId === state.trip.id ? state.trip : getTrip(tripId);
+  const c = t?.cities.find((x) => x.id === cityId);
+  if (!c || typeof c.lat === 'number' || !navigator.onLine) return;
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=it&q=${encodeURIComponent(c.name)}`, { headers: { Accept: 'application/json' } });
+    const [hit] = res.ok ? await res.json() : [];
+    if (!hit) return;
+    c.lat = Number(Number(hit.lat).toFixed(5)); c.lng = Number(Number(hit.lon).toFixed(5));
+    if (state.trip.id === tripId) { saveTrip({ touch: false }); if (state.screen === 'trip') render(); }
+    else saveTripData(t);
+  } catch { /* the map simply stays on the default view */ }
 }
 
 function renderTripBar() {
@@ -413,6 +435,7 @@ function viewDay() {
       <p class="day-summary">${esc(summary)}</p>
     </header>
     ${editBar}
+    ${state.editing ? dayEditor(day) : ''}
     ${list}`;
 }
 
@@ -639,6 +662,17 @@ function viewMore() {
   }).join('');
   return `
     <header class="day-head"><h1>${esc(t.title)}</h1><p class="day-summary">${t.days.length} giorni${t.travellers ? ` · ${t.travellers} viaggiatori` : ''}</p></header>
+    ${READ_ONLY ? '' : `
+    <section class="more-sec">
+      <h2>Viaggio</h2>
+      <form class="trip-meta-form" novalidate>
+        <div class="row row-2">
+          <label class="field"><span>Nome</span><input name="title" value="${esc(t.title)}" required autocomplete="off"></label>
+          <label class="field"><span>Data di inizio</span><input name="start" type="date" value="${esc(t.days[0]?.date || '')}" ${t.days.length ? '' : 'disabled'}></label>
+        </div>
+        <p class="share-meta">Spostare la data di inizio sposta tutti i giorni del viaggio. Giorni e città si cambiano da Modifica, nell’itinerario.</p>
+      </form>
+    </section>`}
     ${t.sample && !t.edited ? `<p class="banner banner-quiet">${icon('note')}<span>Questo è un viaggio di esempio con dati inventati. Le tue modifiche lo sostituiscono.</span></p>` : ''}
     <section class="more-sec"><h2>Città</h2><ul class="city-list">${cities}</ul></section>
     <section class="more-sec">
@@ -938,7 +972,7 @@ app.addEventListener('click', (e) => {
   switch (a) {
     case 'go-today': state.dayIndex = tripPhase().index; state.activeStop = null; render(); break;
     case 'edit-start': state.editing = true; if (state.view !== 'prenotazioni') state.view = 'oggi'; render(); break;
-    case 'edit-done': if (state.picking) { dayMap.cancelPick(); state.picking = null; } cleanupBookings(); state.editing = false; render(); toast('Modifiche salvate'); gcDocs(); break;
+    case 'edit-done': state.newCityFor = null; state.formError = null; if (state.picking) { dayMap.cancelPick(); state.picking = null; } cleanupBookings(); state.editing = false; render(); toast('Modifiche salvate'); gcDocs(); break;
     case 'add-booking': {
       const s = stopAt(Number(b.dataset.dayi), id);
       if (!s) return;
@@ -1065,6 +1099,35 @@ app.addEventListener('click', (e) => {
       break;
     case 'import-open': openImportPicker(); break;
     case 'go-trips': goToTrips(); break;
+    case 'new-trip':
+      state.creating = true; state.formError = null; state.draft = {}; render();
+      requestAnimationFrame(() => { $('.new-trip')?.scrollIntoView({ block: 'start' }); $('.new-trip input[name="title"]')?.focus(); });
+      break;
+    case 'new-trip-cancel': state.creating = false; state.formError = null; state.draft = {}; render(); break;
+    case 'new-city-cancel': state.newCityFor = null; state.formError = null; state.draft = {}; render(); break;
+    case 'day-add-after': {
+      const t = state.trip, i = state.dayIndex;
+      if (t.days.length >= MAX_DAYS) { toast(`Un viaggio può durare al massimo ${MAX_DAYS} giorni`); break; }
+      t.days.splice(i + 1, 0, { date: '', city: t.days[i].city, stops: [] });
+      reflowDates(t);
+      state.dayIndex = i + 1; state.activeStop = null;
+      saveTrip(); render();
+      toast(`Aggiunto il giorno ${i + 2}`);
+      break;
+    }
+    case 'day-delete': {
+      const t = state.trip, i = state.dayIndex;
+      if (t.days.length <= 1) break;
+      const start = t.days[0].date;
+      const [removed] = t.days.splice(i, 1);
+      reflowDates(t, i === 0 ? isoAdd(start, 1) : start);
+      state.dayIndex = Math.min(i, t.days.length - 1); state.activeStop = null;
+      saveTrip(); render();
+      toastUndo(`Giorno ${i + 1} eliminato${removed.stops.length ? ` (${removed.stops.length} tappe)` : ''}`, () => {
+        t.days.splice(i, 0, removed); reflowDates(t, start); state.dayIndex = i; saveTrip(); render();
+      });
+      break;
+    }
     case 'open-trip': openTrip(id); break;
     case 'trip-export': {
       const t = getTrip(id);
@@ -1128,6 +1191,38 @@ app.addEventListener('input', (e) => {
 });
 
 app.addEventListener('submit', (e) => {
+  if (e.target.closest('.new-trip')) {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(e.target));
+    const res = createTripFrom(v);
+    if (typeof res === 'string') { state.formError = res; state.draft = v; render(); $('.new-trip .form-error')?.scrollIntoView({ block: 'nearest' }); return; }
+    let id;
+    try { id = addTrip(res.trip); } catch { state.formError = 'Impossibile salvare: spazio del browser esaurito.'; render(); return; }
+    state.creating = false; state.formError = null; state.draft = {};
+    openTrip(id);
+    state.view = 'oggi'; state.editing = true; state.dayIndex = 0;
+    history.replaceState({ trip: id }, '', '#oggi');
+    render();
+    toast(`“${res.trip.title}” creato: aggiungi le tappe del giorno 1`);
+    locateCity(id, res.trip.cities[0].id);
+    return;
+  }
+  if (e.target.closest('.new-city')) {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(e.target));
+    const name = (v.city || '').trim(), tz = (v.tz || '').trim();
+    if (!name) { state.formError = 'Scrivi il nome della città.'; state.draft = v; render(); return; }
+    if (!tzOk(tz)) { state.formError = 'Fuso orario non riconosciuto: sceglilo dall’elenco.'; state.draft = v; render(); return; }
+    const c = { id: newCityId(), name, country: '', tz };
+    state.trip.cities.push(c);
+    state.trip.days[state.newCityFor ?? state.dayIndex].city = c.id;
+    state.newCityFor = null; state.formError = null; state.draft = {};
+    saveTrip(); render();
+    toast(`${name} aggiunta al giorno ${state.dayIndex + 1}`);
+    locateCity(state.trip.id, c.id);
+    return;
+  }
+  if (e.target.closest('.trip-meta-form')) { e.preventDefault(); return; }
   const form = e.target.closest('.share-form');
   if (!form) return;
   e.preventDefault();
@@ -1141,6 +1236,25 @@ app.addEventListener('submit', (e) => {
 });
 
 app.addEventListener('change', async (e) => {
+  if (e.target.dataset.action === 'day-city') {
+    if (e.target.value === '__new') { state.newCityFor = state.dayIndex; state.formError = null; render(); requestAnimationFrame(() => $('.new-city input[name="city"]')?.focus()); return; }
+    state.trip.days[state.dayIndex].city = e.target.value;
+    state.newCityFor = null;
+    saveTrip(); render();
+    return;
+  }
+  if (e.target.closest('.trip-meta-form')) {
+    const t = state.trip;
+    if (e.target.name === 'title') {
+      const v = e.target.value.trim();
+      if (!v) { e.target.value = t.title; toast('Il nome non può essere vuoto'); return; }
+      t.title = v; saveTrip(); render(); toast('Nome aggiornato');
+    } else if (e.target.name === 'start' && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) {
+      reflowDates(t, e.target.value); saveTrip(); state.dayIndex = Math.min(state.dayIndex, t.days.length - 1); render();
+      toast(`Il viaggio ora va dal ${dayMonth(t.days[0].date)} al ${dayMonth(t.days[t.days.length - 1].date)}`);
+    }
+    return;
+  }
   if (e.target.name === 'pos') {
     const form = e.target.closest('.stop-form');
     const s = form && currentDay().stops.find((x) => x.id === form.dataset.id);
@@ -1246,6 +1360,112 @@ if (!READ_ONLY) {
   });
 }
 
+/* ---------- New trip and editing of days/cities ---------- */
+
+const MAX_DAYS = 60;
+const deviceTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome'; } catch { return 'Europe/Rome'; } };
+let tzListCache = null;
+function tzList() {
+  if (!tzListCache) {
+    try { tzListCache = Intl.supportedValuesOf('timeZone'); }
+    catch { tzListCache = ['Europe/Rome', 'Europe/Lisbon', 'Europe/London', 'Europe/Paris', 'Europe/Madrid', 'Europe/Berlin', 'Europe/Athens', 'America/New_York', 'America/Los_Angeles', 'Asia/Tokyo', 'Asia/Bangkok', 'Australia/Sydney']; }
+    if (!tzListCache.includes('UTC')) tzListCache = [...tzListCache, 'UTC'];
+  }
+  return tzListCache;
+}
+const tzOk = (tz) => tzList().includes(tz);
+const isoAdd = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const newCityId = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+
+function tzDatalist() {
+  return `<datalist id="tz-list">${tzList().map((z) => `<option value="${z}">`).join('')}</datalist>`;
+}
+
+function newTripForm() {
+  const today = new Date().toISOString().slice(0, 10);
+  const d = state.draft || {};
+  return `
+    <form class="new-trip" novalidate aria-labelledby="new-trip-h">
+      <h2 id="new-trip-h">Nuovo viaggio</h2>
+      <label class="field"><span>Nome del viaggio</span><input name="title" required placeholder="Es. Estate in Grecia" autocomplete="off" value="${esc(d.title || '')}"></label>
+      <div class="row row-2">
+        <label class="field"><span>Dal</span><input name="start" type="date" required value="${esc(d.start || today)}"></label>
+        <label class="field"><span>Al</span><input name="end" type="date" required value="${esc(d.end || isoAdd(today, 6))}"></label>
+      </div>
+      <div class="row row-2">
+        <label class="field"><span>Prima città</span><input name="city" required placeholder="Es. Atene" autocomplete="off" value="${esc(d.city || '')}"></label>
+        <label class="field"><span>Fuso orario</span><input name="tz" list="tz-list" value="${esc(d.tz || deviceTz())}" autocomplete="off" spellcheck="false"></label>
+      </div>
+      ${tzDatalist()}
+      <p class="share-meta">Tutti i giorni partono in questa città: altre città, giorni e tappe li aggiungi poi da Modifica.</p>
+      <p class="form-error" role="alert">${state.formError ? `${icon('offline')}<span>${esc(state.formError)}</span>` : ''}</p>
+      <div class="new-trip-actions">
+        <button type="button" class="link-btn" data-action="new-trip-cancel">Annulla</button>
+        <button type="submit" class="btn btn-primary">${icon('check')}<span>Crea viaggio</span></button>
+      </div>
+    </form>`;
+}
+
+function createTripFrom(v) {
+  const title = (v.title || '').trim(), city = (v.city || '').trim(), tz = (v.tz || '').trim();
+  if (!title) return 'Dai un nome al viaggio.';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v.start || '') || !/^\d{4}-\d{2}-\d{2}$/.test(v.end || '')) return 'Indica le date di inizio e di fine.';
+  const n = daysBetween(v.start, v.end) + 1;
+  if (n < 1) return 'La data di fine deve essere uguale o successiva a quella di inizio.';
+  if (n > MAX_DAYS) return `Un viaggio può durare al massimo ${MAX_DAYS} giorni.`;
+  if (!city) return 'Indica la prima città.';
+  if (!tzOk(tz)) return 'Fuso orario non riconosciuto: sceglilo dall’elenco (es. Europe/Rome).';
+  const cid = newCityId();
+  const trip = {
+    title,
+    cities: [{ id: cid, name: city, country: '', tz }],
+    days: Array.from({ length: n }, (_, i) => ({ date: isoAdd(v.start, i), city: cid, stops: [] })),
+    edited: true,
+    createdAt: new Date().toISOString(),
+  };
+  return { trip };
+}
+
+/* Consecutive dates starting from the first day: after adding/removing days. */
+function reflowDates(t, start = t.days[0]?.date) {
+  if (!start) return;
+  t.days.forEach((d, i) => { d.date = isoAdd(start, i); });
+}
+
+function dayEditor(day) {
+  const t = state.trip;
+  const i = state.dayIndex;
+  const adding = state.newCityFor === i;
+  return `
+    <div class="day-edit">
+      <div class="day-edit-row">
+        <label class="field"><span>Città del giorno ${i + 1}</span>
+          <select data-action="day-city">
+            ${t.cities.map((c) => `<option value="${esc(c.id)}"${c.id === day.city ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}
+            <option value="__new"${adding ? ' selected' : ''}>+ Nuova città…</option>
+          </select>
+        </label>
+      </div>
+      ${adding ? `
+      <form class="new-city" novalidate>
+        <div class="row row-2">
+          <label class="field"><span>Nome della città</span><input name="city" required autocomplete="off" placeholder="Es. Porto" value="${esc(state.draft?.city || '')}"></label>
+          <label class="field"><span>Fuso orario</span><input name="tz" list="tz-list" value="${esc(state.draft?.tz || cityOf(day).tz || deviceTz())}" autocomplete="off" spellcheck="false"></label>
+        </div>
+        ${tzDatalist()}
+        <p class="form-error" role="alert">${state.formError ? `${icon('offline')}<span>${esc(state.formError)}</span>` : ''}</p>
+        <div class="new-trip-actions">
+          <button type="button" class="link-btn" data-action="new-city-cancel">Annulla</button>
+          <button type="submit" class="btn btn-primary btn-s">${icon('check')}<span>Aggiungi città</span></button>
+        </div>
+      </form>` : ''}
+      <div class="btn-row">
+        <button type="button" class="btn btn-ghost btn-s" data-action="day-add-after">${icon('plus')}<span>Aggiungi un giorno dopo</span></button>
+        ${t.days.length > 1 ? `<button type="button" class="btn btn-danger btn-s" data-action="day-delete">${icon('trash')}<span>Elimina questo giorno</span></button>` : ''}
+      </div>
+    </div>`;
+}
+
 /* ---------- Trips panel ---------- */
 
 const fmtTripDay = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -1303,13 +1523,14 @@ function renderTripsScreen() {
       <p class="trip-title">TripPlanner</p>
       <p class="trip-range">${trips.length} ${trips.length === 1 ? 'viaggio' : 'viaggi'} su questo dispositivo</p>
     </div>
-    <button type="button" class="btn btn-primary" data-action="import-open">${icon('upload')}<span>Importa</span></button>`;
+    <button type="button" class="btn btn-primary" data-action="new-trip" ${state.creating ? 'hidden' : ''}>${icon('plus')}<span>Nuovo viaggio</span></button>`;
   const statusText = (s) => ({ during: 'In corso', before: s.toGo === 1 ? 'Domani' : `Tra ${s.toGo} giorni`, after: 'Concluso', empty: 'Senza giorni' }[s.status]);
   $('#view').innerHTML = `
     <header class="day-head trips-head">
       <h1>I tuoi viaggi</h1>
       <p class="day-summary">Tocca un viaggio per aprirlo. Ogni importazione aggiunge un viaggio, senza toccare gli altri.</p>
     </header>
+    ${state.creating ? newTripForm() : ''}
     ${trips.length ? `<ul class="trip-list">${trips.map(({ t, s }) => `
       <li class="trip-card${state.flashTrip === t.id ? ' is-new' : ''}${s.status === 'during' ? ' is-now' : ''}">
         <button type="button" class="trip-open" data-action="open-trip" data-id="${esc(t.id)}">

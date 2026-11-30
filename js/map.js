@@ -94,7 +94,7 @@ export function createDayMap(root, { onSelect } = {}) {
     mapReady = loadMapStyle().then((style) => new Promise((resolve) => {
       try {
         map = new window.maplibregl.Map({
-          container: live, style, center: [135.76, 35.0], zoom: 4,
+          container: live, style, center: [12.5, 45.5], zoom: 3.5,
           attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false,
           scrollZoom: isDesktop(), cooperativeGestures: false, fadeDuration: 0,
         });
@@ -184,7 +184,7 @@ export function createDayMap(root, { onSelect } = {}) {
     drawRoutes();
     requestRoutes(currentLegs()); // the missing roads arrive progressively
     if (!points.length) {
-      m.jumpTo({ center: fallback ? [fallback[1], fallback[0]] : [135.76, 35.0], zoom: fallback ? 12 : 4 });
+      m.jumpTo({ center: fallback ? [fallback[1], fallback[0]] : [12.5, 45.5], zoom: fallback ? 12 : 3.5 }); // without places: Europe
       return;
     }
     const small = overview();
