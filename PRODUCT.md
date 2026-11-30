@@ -50,7 +50,8 @@ Unlike Google Maps (places with no schedule), a spreadsheet (unreadable on a pho
 
 ## Evidence on Hand
 
-None yet: no real trips, data, or assets in the project. Do not invent example trips presented as real, testimonials, or numbers.
+- **Default trip of the site** (user's choice, 2026-11-30, public): "Portogallo in agosto", 1–11 August 2027, 8 stages from Lisbon to Porto, in `js/default-trip.js`, generated from `viaggi/portogallo-agosto-2027.json` (the source stays out of git). Times and transfers are indicative; accommodation, bookings and documents are entered by the organizer and do not end up in the public file.
+- The old synthetic example (Japan) has been removed. Do not invent trips presented as real, testimonials, or numbers.
 
 ## Product Principles
 

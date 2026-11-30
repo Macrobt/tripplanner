@@ -1,4 +1,4 @@
-import { makeSampleTrip } from './sample.js';
+import { defaultTrip } from './default-trip.js';
 import { icon, MODE_LABEL, KIND_LABEL } from './icons.js';
 import {
   todayIn, nowMinutesIn, toMinutes, duration, utcOffsetLabel, tzCity,
@@ -12,7 +12,7 @@ import {
   publishToGitHub, unpublishFromGitHub, MAX_BUNDLE_BYTES, SHARE_DIR,
 } from './share.js';
 
-const APP_VERSION = '2026.11.30-13'; // update on every release: it is shown in Altro
+const APP_VERSION = '2026.11.30-14'; // update on every release: it is shown in Altro
 const STORE_KEY = 'tripplanner.trip.v1';
 const params = new URLSearchParams(location.search);
 // Companion link: ?v=<id>#k=<key>. The trip arrives encrypted from shared/<id>.json.
@@ -40,10 +40,15 @@ function loadTrip() {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
       const t = JSON.parse(raw);
-      if (Array.isArray(t.days) && Array.isArray(t.cities)) return t;
+      if (Array.isArray(t.days) && Array.isArray(t.cities)) {
+        if (!t.sample) return t;
+        // The old example (Japan) gives way to the default trip; a backup copy stays in the browser.
+        localStorage.setItem('tripplanner.trip.backup-esempio', raw);
+        localStorage.removeItem(STORE_KEY);
+      }
     }
-  } catch { /* corrupt data: fall back to the example */ }
-  return makeSampleTrip(todayIn('Asia/Tokyo'));
+  } catch { /* corrupt data: fall back to the default trip */ }
+  return defaultTrip();
 }
 
 function saveTrip({ touch = true } = {}) {
@@ -653,7 +658,7 @@ function viewMore() {
       <div class="btn-row">
         <button type="button" class="btn btn-ghost" data-action="export">${icon('download')}<span>Esporta file</span></button>
         <button type="button" class="btn btn-ghost" data-action="import-open">${icon('upload')}<span>Importa file</span></button>
-        ${t.edited ? `<button type="button" class="btn btn-danger" data-action="reset">${icon('trash')}<span>Ripristina esempio</span></button>` : ''}
+        ${t.edited ? `<button type="button" class="btn btn-danger" data-action="reset">${icon('trash')}<span>Ripristina il viaggio originale</span></button>` : ''}
       </div>
     </section>`}`;
 }
@@ -1076,7 +1081,7 @@ app.addEventListener('click', (e) => {
       break;
     case 'shared-retry': state.shared.status = 'loading'; render(); loadShared(); break;
     case 'reset':
-      if (confirm('Ripristinare il viaggio di esempio? Le tue modifiche andranno perse.')) {
+      if (confirm('Ripristinare il viaggio originale? Le modifiche fatte su questo dispositivo andranno perse.')) {
         localStorage.removeItem(STORE_KEY); state.trip = loadTrip(); state.dayIndex = tripPhase().index; state.editing = false; render(); gcDocs();
       }
       break;
