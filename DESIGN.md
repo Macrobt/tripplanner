@@ -1,0 +1,323 @@
+---
+name: TripPlanner
+description: Day-by-day trip itinerary with bookings and map, readable offline on the phone.
+colors:
+  action-blue: "#2563EB"
+  action-blue-ink: "#1D4ED8"
+  action-blue-wash: "#EFF4FF"
+  action-blue-soft: "#C9DAFF"
+  now-green: "#15803D"
+  now-green-wash: "#ECFDF3"
+  now-green-ring: "#86C9A0"
+  alert-red: "#B91C1C"
+  alert-red-wash: "#FEF2F2"
+  edit-wash: "#FFF8E6"
+  edit-ink: "#7A4B00"
+  cool-ground: "#F3F4F6"
+  card-white: "#FFFFFF"
+  ink: "#111827"
+  ink-secondary: "#374151"
+  ink-muted: "#555E6C"
+  ink-subtle: "#6B7280"
+  hairline: "#E5E7EB"
+  hairline-strong: "#D1D5DB"
+  done-grey: "#9CA3AF"
+  map-ground: "#E6E9EE"
+typography:
+  headline:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
+    fontSize: "26px"
+    fontWeight: 700
+    lineHeight: 1.15
+    letterSpacing: "-0.015em"
+  title:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
+    fontSize: "18px"
+    fontWeight: 650
+    lineHeight: 1.25
+  title-small:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
+    fontSize: "15px"
+    fontWeight: 650
+    lineHeight: 1.25
+  body:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
+    fontSize: "16px"
+    fontWeight: 400
+    lineHeight: 1.45
+  body-small:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
+    fontSize: "14px"
+    fontWeight: 400
+    lineHeight: 1.45
+  code:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
+    fontSize: "16px"
+    fontWeight: 700
+    letterSpacing: "0.03em"
+    fontFeature: "tnum"
+  caption:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
+    fontSize: "13px"
+    fontWeight: 450
+    lineHeight: 1.35
+  label:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
+    fontSize: "12px"
+    fontWeight: 650
+    lineHeight: 1.1
+rounded:
+  card: "14px"
+  control: "10px"
+  pill: "999px"
+  marker: "50%"
+spacing:
+  xxs: "4px"
+  xs: "6px"
+  sm: "8px"
+  sm-plus: "10px"
+  md: "12px"
+  md-plus: "14px"
+  lg: "16px"
+  xl: "24px"
+components:
+  button-primary:
+    backgroundColor: "{colors.action-blue}"
+    textColor: "{colors.card-white}"
+    typography: "{typography.title-small}"
+    rounded: "{rounded.control}"
+    padding: "0 16px"
+    height: "44px"
+  button-primary-hover:
+    backgroundColor: "{colors.action-blue-ink}"
+  button-ghost:
+    backgroundColor: "{colors.action-blue-wash}"
+    textColor: "{colors.action-blue-ink}"
+    rounded: "{rounded.control}"
+    padding: "0 16px"
+    height: "44px"
+  button-danger:
+    backgroundColor: "{colors.alert-red-wash}"
+    textColor: "{colors.alert-red}"
+    rounded: "{rounded.control}"
+    padding: "0 16px"
+    height: "44px"
+  day-chip:
+    backgroundColor: "{colors.card-white}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.control}"
+    width: "48px"
+    height: "56px"
+  day-chip-selected:
+    backgroundColor: "{colors.action-blue}"
+    textColor: "{colors.card-white}"
+  stop-card:
+    backgroundColor: "{colors.card-white}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.card}"
+    padding: "14px 14px 12px"
+  stop-number:
+    backgroundColor: "{colors.action-blue}"
+    textColor: "{colors.card-white}"
+    rounded: "{rounded.marker}"
+    size: "28px"
+  pill-next:
+    backgroundColor: "{colors.action-blue-wash}"
+    textColor: "{colors.action-blue-ink}"
+    typography: "{typography.label}"
+    rounded: "{rounded.pill}"
+    padding: "2px 8px"
+  pill-now:
+    backgroundColor: "{colors.now-green-wash}"
+    textColor: "{colors.now-green}"
+    typography: "{typography.label}"
+    rounded: "{rounded.pill}"
+    padding: "2px 8px"
+  input-field:
+    backgroundColor: "{colors.card-white}"
+    textColor: "{colors.ink}"
+    typography: "{typography.body}"
+    rounded: "{rounded.control}"
+    padding: "9px 12px"
+    height: "44px"
+  tab-bar:
+    backgroundColor: "{colors.card-white}"
+    textColor: "{colors.ink-muted}"
+    typography: "{typography.label}"
+    height: "64px"
+---
+
+# Design System: TripPlanner
+
+## Overview
+
+**Creative North Star: "The Day in Your Pocket"**
+
+TripPlanner is a category-standard travel app played straight: the map of the day on top, a numbered list of stops underneath, a tab bar at the bottom. It looks like the apps travellers already trust (Wanderlog, TripIt, Google Maps, Airbnb) because that is the brand commitment: established conventions, executed carefully, no forced quirks. Its distinction comes from care, not novelty. Times line up in tabular figures, the booking code is one tap from the clipboard, and the next stop is visibly the next stop.
+
+The ground is cool light grey; content sits on white cards with soft, low shadows; ink is near-black. A single action blue carries every number, selection and action, so a glance at any screen finds the blue first. Time state is the only other colour: green means "you are here now", grey means "done". Density is that of a phone app consulted on the move: generous 44px targets, compact type, one column of cards. On desktop the same list becomes a 460px column next to a sticky full-height map.
+
+The interface speaks Italian throughout (Itinerario, Mappa, Prenotazioni, Altro; Adesso, Prossima).
+
+**Key Characteristics:**
+- Map above, numbered stop cards below, tab bar at the bottom (top tab row on desktop).
+- One action blue for numbers, selections, routes and actions; green only for "now"; grey only for "done".
+- White cards (14px) on a cool grey ground, lifted by a two-layer soft shadow.
+- System UI face; tabular numerals for every time, day number and booking code.
+- Authored line icons on a 24px grid, stroke 1.75, round caps and joins.
+
+## Colors
+
+A cool neutral ground with one saturated blue, and two state colours that mean only time.
+
+### Primary
+- **Action Blue** (action-blue): stop numbers, map pins and route legs, the selected day chip, the "Oggi" jump button, primary buttons, the active desktop tab underline, the active-stop ring, focus outlines and transfer icons.
+- **Deep Action Blue** (action-blue-ink): hover for blue fills, and blue text on light grounds (links, "Apri in Maps", active mobile tab, ghost-button labels, the "Prossima" pill). Blue text is always the deeper ink, never the base blue.
+- **Blue Wash** (action-blue-wash): ghost buttons, the "Prossima" pill, the info banner, and hover on the code button and add-stop button.
+
+### Secondary
+- **Now Green** (now-green): the one stop happening now: its list number, its map pin (scaled 1.12) and its "Adesso" pill text.
+- **Now Green Wash** (now-green-wash): background of the "Adesso" pill.
+- **Now Green Ring** (now-green-ring): the 1.5px ring around the current stop's card.
+
+### Tertiary
+- **Alert Red** (alert-red) on **Red Wash** (alert-red-wash): destructive actions (delete stop) and invalid input borders only.
+
+### Neutral
+- **Cool Ground** (cool-ground): page background, sticky day picker, booking strip inside cards, icon-button hover. Also the PWA theme and background colour.
+- **Card White** (card-white): cards, chips, inputs, the floating trip bar and the tab bar (at 96% opacity).
+- **Ink** (ink): headings, times, stop names, booking codes, the toast background.
+- **Secondary Ink** (ink-secondary): meta lines, notes, arrival info, icon-button glyphs.
+- **Muted Ink** (ink-muted): addresses, weekday labels, time-zone notes, inactive tabs, done stops' text.
+- **Hairline** (hairline) / **Strong Hairline** (hairline-strong): 1px rings on chips, done cards and quiet banners; input borders; chip hover.
+- **Done Grey** (done-grey): finished route legs on the map and the offline diagram. It is a line colour, not a ground for white text (white on it is 2.5:1). The markers of done stops (list number, map pin, diagram point) use the darker #6B7280, where white numerals read at 4.8:1.
+- **Map Ground** (map-ground): the map area behind tiles while they load.
+
+### Named Rules
+**The One Blue Rule.** Every number, selection, route and action is Action Blue; nothing decorative is. If something is blue, it is either tappable, selected, or a step of the route.
+
+**The Time Colours Rule.** Green means "now" and grey means "done"; neither is used for anything else. "Next" stays blue (a blue-wash pill), not a new colour.
+
+## Typography
+
+**Display Font:** none (no display role)
+**Body Font:** system-ui (with -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial)
+
+**Character:** The platform's own face, so the app reads as native on every phone. Hierarchy comes from size and the 650 semibold weight, not from a second family.
+
+### Hierarchy
+- **Headline** (700, 26px, 1.15, -0.015em): the day heading above the stop list, balanced wrapping.
+- **Title** (650, 18px, 1.25): stop names, empty-state headings; 17px for booking-list items, 18px for the trip title on desktop.
+- **Title Small** (650, 15px, 1.25): trip title in the mobile bar, stop times, buttons (600), city names in the day picker.
+- **Body** (400, 16px, 1.45): base text and all form inputs (16px keeps mobile browsers from zooming).
+- **Body Small** (400, 14px): addresses, notes, transfers, booking details; 13px for time-zone and date meta.
+- **Code** (700, 16px, +0.03em, tabular): booking codes, always selectable and one tap from copy.
+- **Label** (650, 12px): state pills, weekday labels in chips, mobile tab labels (600).
+
+### Named Rules
+**The Tabular Rule.** Times, day numbers, stop numbers and booking codes always set `font-variant-numeric: tabular-nums`, so columns of times align and codes read character by character.
+
+## Layout
+
+Mobile first, one column. The map area is 248px tall at the top; the trip bar floats over it as a white card (12px inset, respecting the safe-area top). Under the map the day picker is sticky to the top on the cool ground: a fixed "Oggi" button (52x56px, blue) then a horizontally scrolling row of day chips grouped under sticky city names. Below it the day heading, then the stop cards stacked with 10px between them and transfer lines indented 54px to align with the stop text. The tab bar is fixed to the bottom at 64px plus safe-area inset; content pads its bottom by that height plus 24px. Side gutters are 16px.
+
+The Mappa view grows the map to the viewport minus the tab bar and hides the list.
+
+At 960px and up the grid becomes two columns: a 460px list column on the left (trip bar, tab row, content, 24px gutters) and the map on the right, sticky at full viewport height. The tab bar turns into a top row of text tabs with a 2px blue underline on the active one, and the Mappa tab is hidden because the map is always visible.
+
+Spacing runs on small steps (4, 6, 8, 10, 12, 14, 16, 24px); card padding is 14px, section gaps 10-12px. Every interactive target is at least 44px high (40px for inline text links).
+
+Offline, the map is replaced in place by an SVG diagram of the day's stops on a faint 24px grid: same numbered markers, same blue legs over white casing.
+
+## Elevation & Depth
+
+Soft and shallow. Cards are lifted from the grey ground by one two-layer shadow; states are drawn with rings (box-shadow spread) rather than deeper shadows. Done cards drop the shadow for a 1px hairline ring and an off-white fill, so they recede.
+
+### Shadow Vocabulary
+- **Card** (`box-shadow: 0 1px 2px rgba(17,24,39,.06), 0 4px 14px rgba(17,24,39,.05)`): stop cards, booking cards, "Altro" sections, the floating trip bar, the map status chip.
+- **Tab bar** (`box-shadow: 0 -1px 0 #E5E7EB, 0 -6px 18px rgba(17,24,39,.05)`): the fixed bottom bar only.
+- **Pin** (`box-shadow: 0 2px 6px rgba(17,24,39,.3)`): numbered map markers.
+- **Toast** (`box-shadow: 0 8px 24px rgba(17,24,39,.22)`): the dark confirmation toast ("Codice copiato").
+- **Rings**: 2px Action Blue for the selected stop, 1.5px Now Green Ring for the current stop, 1px hairline for chips and done cards, 1.5px blue for today's chip.
+
+### Named Rules
+**The Ring, Not Lift, Rule.** State changes (selected, now, today, hover on desktop) add a ring around the card; they never raise the shadow.
+
+## Shapes
+
+Two corner radii carry the whole product: 14px for cards and floating bars, 10px for controls inside or beside them (buttons, chips, inputs, banners, the booking strip). Stop numbers and map pins are circles; state pills are full capsules. The app icon reuses the 14px card corner on a 64px blue square. Borders are rare: hairline rings via box-shadow, a 1.5px dashed border only on the add-stop button.
+
+## Components
+
+### Buttons
+Plain and native-feeling: solid or washed fills, no borders, 44px tall.
+- **Shape:** gently rounded (10px).
+- **Primary:** Action Blue fill, white 15px/600 label, 16px side padding; hover to Deep Action Blue; press scales to 0.98. Transitions 0.18s on the house ease.
+- **Ghost:** Blue Wash fill with Deep Action Blue label; hover to a slightly stronger wash.
+- **Danger:** Red Wash with Alert Red label, pushed to the right edge of the edit actions.
+- **Add stop:** full width, transparent, 1.5px dashed hairline border, blue label.
+- **Icon button:** 44px square, secondary ink glyph, cool-ground hover.
+
+### Chips
+- **Day chip:** 48x56px white tile with hairline ring, weekday label (12px, muted) above the day number (18px/650, tabular).
+- **Today:** 1.5px blue ring and blue weekday label.
+- **Selected:** solid Action Blue with white text, no ring.
+
+### Cards / Containers
+- **Corner Style:** 14px.
+- **Background:** Card White on Cool Ground.
+- **Shadow Strategy:** the Card shadow; rings for state (see Elevation).
+- **Internal Padding:** 14px (16px for "Altro" sections).
+
+### Stop Card (signature)
+A two-column grid: a 28px circular number on the left, content on the right (time row with optional time-zone note and state pill, 18px name, address, note, booking strip, "Apri in Maps" link). Transfers sit between cards as an icon-and-text line in Body Small with a blue mode icon.
+- **Next:** blue-wash "Prossima" pill.
+- **Now:** green number, green "Adesso" pill, 1.5px green ring.
+- **Done (today):** collapses to one compact line (number, time, name truncated, copy-code button) on an off-white fill with a hairline ring, so "now" and "next" rise toward the top.
+- **Selected:** 2px blue ring; the matching map pin scales up and turns ink.
+
+### Booking Strip
+Inside a stop card, a cool-ground strip (10px radius) showing the booking type and the code in Code type, with a caret that rotates 180° to reveal details and documents. The code never truncates: when space is short, the type gives way (ellipsis). A paperclip with a count signals attached documents. In the Prenotazioni tab, bookings are cards with a code button (cool ground, copy icon, blue-wash hover) that copies in one tap and confirms with the toast; details and documents span the full width under the header.
+
+### Documents
+Attached PDFs and images (IndexedDB, on this device, available offline) are rows 44px tall: white, 1px hairline ring, 10px radius, file/image icon in Action Blue, name with ellipsis, size in Muted Ink with tabular numerals; they open in a new tab, with a blue-wash hover. A document absent from this device becomes a transparent row with a grey icon and, on a second line, "non presente su questo dispositivo".
+
+### Booking Editor
+In Modifica, inside the stop form or in the Prenotazioni tab, a cool-ground block (10px radius, inset hairline) with: Tipo (suggestions from a datalist) and Codice (uppercase, tabular, 650); Dettagli as "Voce / Valore" pairs of fields with a 36px remove button, plus the "Aggiungi dettaglio" link; Documenti with the list, a trash per row and the ghost button "Allega PDF o foto" (PDF and images, max 15 MB); at the bottom, separated by a hairline, the danger button "Rimuovi prenotazione". Every removal offers "Annulla" in the toast; when Modifica is closed, empty rows and empty bookings are removed, and so are documents no longer referenced.
+
+
+### Shared Link
+In Altro, the "Link per i compagni" section: the published link in a read-only field on Cool Ground with a primary "Copia" button; under it, in Caption, the publish date and, in Edit Ink, "ci sono modifiche non ancora pubblicate". The documents to include are a list of 44px checkboxes (name in 550, day · stop · size in Caption) with a Cool Ground hover. Actions: primary "Pubblica il link / Pubblica aggiornamento" and ghost "Scarica il file da caricare"; disabled buttons on Cool Ground with Subtle Ink. The status line (aria-live) uses an 18px spinner in Action Blue Soft/Action Blue while working, Now Green with a check on success, Alert Red on error. The GitHub settings sit in a details element separated by a hairline, open only until configured. On the companion side, the loading, error (incomplete link, invalid key, trip unavailable with "Riprova") and offline (quiet banner "stai vedendo la versione salvata del…") states use the Empty card; without a trip the map and the day picker disappear.
+### Inputs / Fields
+- **Style:** white, 1px strong hairline border, 10px radius, 44px tall, 16px text, 13px/550 label above.
+- **Focus:** border turns Action Blue with a 3px light-blue halo (#D6E3FF).
+- **Error:** border turns Alert Red once a filled field is invalid and unfocused.
+
+### Navigation
+- **Mobile:** fixed bottom tab bar, four equal tabs (Itinerario, Mappa, Prenotazioni, Altro), 22px icon over a 12px/600 label; inactive Muted Ink, active Deep Action Blue. Hidden while editing.
+- **Desktop:** a top row of text tabs under the trip title, 18px icon beside a 14px label, 2px Action Blue underline on the active tab; Mappa hidden.
+
+### Map
+A vector map in a contemporary navigation-app register (MapLibre GL, OpenFreeMap tiles with no API key, the "liberty" style recoloured in js/mapstyle.js): ground #F8F9FA, buildings #ECEDF0, white roads with a grey casing #D9DCE1, yellow motorways #FFE08A with an #E8B640 casing, water #AAD5F7, parks #CBEAD1, labels #5F6368 with a white halo. Labels show the Italian name or the Latin transliteration and are omitted when neither exists. No shaded relief, 3D buildings, road shields or minor POIs. Attribution collapsed on the "i" button. Legs are a 5px Action Blue line over a 9px white casing, round caps; finished legs turn Done Grey. Pins are 30px circles with a 2.5px white border and white numerals: blue by default, green and slightly larger for now, ink and scaled 1.25 when selected. Done pins recede with the rest of the done state, in #6B7280 so the white numeral stays legible.
+
+### Icons
+Authored line icons on a 24px grid, stroke 1.75, round caps and joins, `currentColor`; 20px by default, 18px inline with Body Small text, 22px in the mobile tab bar.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** keep Action Blue (#2563EB) as the only accent for numbers, selections, routes and actions.
+- **Do** use green only for the stop happening now and grey only for what is done.
+- **Do** set every time, day number, stop number and booking code in tabular numerals.
+- **Do** keep cards at 14px and controls at 10px, with the two-layer soft Card shadow.
+- **Do** show state with rings (2px blue selected, 1.5px green now), not deeper shadows.
+- **Do** keep touch targets at 44px minimum and form inputs at 16px text.
+- **Do** draw new icons on the 24px grid at stroke 1.75 with round caps, matching the set.
+- **Do** write every interface string in Italian.
+
+### Don't:
+- **Don't** open with a hero destination photo; the day's map and stops are the first thing on screen.
+- **Don't** let the map eat the list on phone: it is a 248px band above the stops (full height only in the Mappa tab).
+- **Don't** introduce a second accent colour or a display typeface; hierarchy comes from size and weight in the system face.
+- **Don't** set blue text in the base Action Blue on light grounds; use Deep Action Blue (#1D4ED8).
+- **Don't** mix icon sets or stroke weights.

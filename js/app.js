@@ -1,0 +1,934 @@
+import { makeSampleTrip } from './sample.js';
+import { icon, MODE_LABEL, KIND_LABEL } from './icons.js';
+import {
+  todayIn, nowMinutesIn, toMinutes, duration, utcOffsetLabel, tzCity,
+  longDate, shortWeekday, dayNumber, dayMonth, daysBetween,
+} from './time.js';
+import { createDayMap } from './map.js';
+import { putDoc, getDoc, deleteDocs, allDocIds, formatSize, MAX_BYTES, ACCEPT } from './docs.js';
+import {
+  sharedFromLocation, fetchShared, decryptBundle, docFromBundle, buildBundle, encryptBundle,
+  newShareId, newShareKey, shareLink, loadPublishSettings, savePublishSettings,
+  publishToGitHub, unpublishFromGitHub, MAX_BUNDLE_BYTES, SHARE_DIR,
+} from './share.js';
+
+const STORE_KEY = 'tripplanner.trip.v1';
+const params = new URLSearchParams(location.search);
+// Companion link: ?v=<id>#k=<key>. The trip arrives encrypted from shared/<id>.json.
+const SHARED = sharedFromLocation();
+const SHARED_KEY = SHARED ? `tripplanner.shared.${SHARED.id}` : null;
+const READ_ONLY = params.get('vista') === 'condivisa' || !!SHARED;
+const TODAY_OVERRIDE = /^\d{4}-\d{2}-\d{2}$/.test(params.get('oggi') || '') ? params.get('oggi') : null;
+
+const $ = (sel, el = document) => el.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ---------- Data ---------- */
+
+function loadSharedCache() {
+  try {
+    const c = JSON.parse(localStorage.getItem(SHARED_KEY));
+    if (c && Array.isArray(c.trip?.days)) return c;
+  } catch { /* corrupt cache: download again */ }
+  return null;
+}
+
+function loadTrip() {
+  if (SHARED) return loadSharedCache()?.trip || { title: 'Viaggio condiviso', cities: [], days: [] };
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) {
+      const t = JSON.parse(raw);
+      if (Array.isArray(t.days) && Array.isArray(t.cities)) return t;
+    }
+  } catch { /* corrupt data: fall back to the example */ }
+  return makeSampleTrip(todayIn('Asia/Tokyo'));
+}
+
+function saveTrip({ touch = true } = {}) {
+  if (SHARED) return; // the companion's copy is never edited
+  state.trip.edited = true;
+  if (touch) state.trip.updatedAt = new Date().toISOString();
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state.trip)); }
+  catch { toast('Impossibile salvare: spazio del browser esaurito'); }
+}
+
+const cityOf = (day) => state.trip.cities.find((c) => c.id === day.city) || { name: '—', tz: 'UTC' };
+const todayFor = (day) => TODAY_OVERRIDE || todayIn(cityOf(day).tz);
+
+function tripPhase() {
+  const days = state.trip.days;
+  if (!days.length) return { phase: 'empty', index: 0 };
+  const idx = days.findIndex((d) => d.date === todayFor(d));
+  if (idx >= 0) return { phase: 'during', index: idx };
+  const first = days[0], last = days[days.length - 1];
+  if (todayFor(first) < first.date) return { phase: 'before', index: 0, daysTo: daysBetween(todayFor(first), first.date) };
+  if (todayFor(last) > last.date) return { phase: 'after', index: days.length - 1 };
+  return { phase: 'gap', index: 0 };
+}
+
+/* ---------- State ---------- */
+
+const VIEWS = ['oggi', 'mappa', 'prenotazioni', 'altro'];
+const hashView = location.hash.slice(1);
+
+const state = {
+  trip: loadTrip(),
+  dayIndex: 0,
+  view: VIEWS.includes(hashView) ? hashView : 'oggi',
+  editing: false,
+  openBookings: new Set(),
+  activeStop: null,
+  // Companion: { status: 'loading' | 'ok' | 'stale' | 'error', publishedAt, message }
+  shared: SHARED ? { status: 'loading', publishedAt: loadSharedCache()?.publishedAt || null } : null,
+  // Organizer: outcome of the last publish { kind: 'busy' | 'ok' | 'error', msg }
+  shareStatus: null,
+};
+state.dayIndex = tripPhase().index;
+{ // ?giorno=N opens directly on day N (1-based)
+  const g = Number(params.get('giorno'));
+  if (Number.isInteger(g) && g >= 1 && g <= state.trip.days.length) state.dayIndex = g - 1;
+}
+if (hashView === 'modifica' && !READ_ONLY) state.editing = true;
+
+/* ---------- Bookings: vocabulary ---------- */
+
+const BK_TYPES = ['Volo', 'Treno', 'Hotel', 'Ryokan', 'Appartamento', 'Biglietti', 'Ristorante', 'Auto a noleggio', 'Traghetto', 'Tour', 'Assicurazione'];
+const BK_KEYS = ['Check-in', 'Check-out', 'Notti', 'Camere', 'Volo', 'Posti', 'Terminal', 'Gate', 'Bagaglio', 'Treno', 'Carrozza', 'Arrivo', 'Ingresso', 'Persone', 'Tavolo', 'Contatto', 'Telefono', 'Pagato', 'Da pagare', 'Cancellazione gratuita entro'];
+const DEFAULT_BK_TYPE = { hotel: 'Hotel', flight: 'Volo', train: 'Treno', food: 'Ristorante', place: 'Biglietti' };
+
+/* ---------- Shell ---------- */
+
+const app = $('#app');
+app.innerHTML = `
+  <div class="trip-bar"></div>
+  <section class="map-area" aria-label="Mappa del giorno"><div id="map"></div></section>
+  <section class="pane">
+    <nav class="day-picker" aria-label="Giorni del viaggio"></nav>
+    <div id="view" tabindex="-1"></div>
+  </section>
+  <nav class="tabbar" aria-label="Sezioni">
+    ${[['oggi', 'today', 'Itinerario'], ['mappa', 'map', 'Mappa'], ['prenotazioni', 'ticket', 'Prenotazioni'], ['altro', 'more', 'Altro']]
+      .map(([v, i, l]) => `<button type="button" data-view="${v}" class="tab tab-${v}">${icon(i)}<span>${l}</span></button>`).join('')}
+  </nav>
+  <div class="toast" role="status" aria-live="polite"></div>
+  <datalist id="bk-types">${BK_TYPES.map((t) => `<option value="${t}">`).join('')}</datalist>
+  <datalist id="bk-keys">${BK_KEYS.map((t) => `<option value="${t}">`).join('')}</datalist>`;
+
+const dayMap = createDayMap($('#map'), { onSelect: selectStop });
+
+/* ---------- Render ---------- */
+
+function render() {
+  app.dataset.view = state.view;
+  app.classList.toggle('is-editing', state.editing);
+  app.classList.toggle('is-blank', !!SHARED && !state.trip.days.length);
+  renderTripBar();
+  renderDayPicker();
+  renderView();
+  document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-current', t.dataset.view === state.view ? 'page' : 'false'));
+  const day = state.trip.days[state.dayIndex];
+  dayMap.setStops(day ? annotate(day).stops : [], day ? cityCenter(day.city) : null);
+  if (state.activeStop) dayMap.setActive(state.activeStop);
+  hydrateDocs();
+}
+
+/* Documents: object URLs created from IndexedDB after every render. */
+let docUrls = [], hydrateRun = 0;
+async function hydrateDocs() {
+  const run = ++hydrateRun;
+  docUrls.forEach((u) => URL.revokeObjectURL(u)); docUrls = [];
+  for (const a of document.querySelectorAll('a.doc[data-doc]')) {
+    const blob = await getDoc(a.dataset.doc);
+    if (run !== hydrateRun) return;
+    if (blob) {
+      const u = URL.createObjectURL(blob); docUrls.push(u);
+      a.href = u; a.removeAttribute('aria-disabled');
+    } else {
+      a.classList.add('is-missing');
+      a.querySelector('.doc-meta').textContent = 'non presente su questo dispositivo';
+    }
+  }
+}
+
+function detailsList(b) {
+  const rows = (b.details || []).filter(([k, v]) => String(k || '').trim() || String(v || '').trim());
+  return rows.length ? `<dl class="booking-details">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : '';
+}
+
+function docLink(d) {
+  return `<a class="doc" data-doc="${esc(d.id)}" target="_blank" rel="noopener" aria-disabled="true">${icon(String(d.type).startsWith('image/') ? 'image' : 'file')}<span class="doc-name">${esc(d.name)}</span><span class="doc-meta">${esc(formatSize(d.size))}</span></a>`;
+}
+
+function docsList(b) {
+  const docs = b.docs || [];
+  return docs.length ? `<ul class="doc-list">${docs.map((d) => `<li>${docLink(d)}</li>`).join('')}</ul>` : '';
+}
+
+// Center of the city computed from the stops of all its days (for days without a position).
+function cityCenter(cityId) {
+  const pts = state.trip.days.filter((d) => d.city === cityId)
+    .flatMap((d) => d.stops).filter((s) => typeof s.lat === 'number' && !s.arrive);
+  if (!pts.length) return null;
+  return [pts.reduce((a, s) => a + s.lat, 0) / pts.length, pts.reduce((a, s) => a + s.lng, 0) / pts.length];
+}
+
+function renderTripBar() {
+  const t = state.trip;
+  const day = t.days[state.dayIndex];
+  const where = day ? `${cityOf(day).name} · giorno ${state.dayIndex + 1}` : '';
+  $('.trip-bar').innerHTML = `
+    <div class="trip-id">
+      <p class="trip-title">${esc(t.title)}</p>
+      <p class="trip-range">${day ? `${esc(where)}${t.sample && !t.edited ? ' · <span class="sample-tag">esempio</span>' : ` di ${t.days.length}`}` : 'Itinerario in sola lettura'}</p>
+    </div>
+    ${READ_ONLY ? '<span class="ro-tag">Sola lettura</span>' : state.editing
+      ? `<button type="button" class="btn btn-primary" data-action="edit-done">${icon('check')}<span>Fine</span></button>`
+      : `<button type="button" class="btn btn-ghost" data-action="edit-start">${icon('edit')}<span>Modifica</span></button>`}`;
+}
+
+function renderDayPicker() {
+  const { phase, index: todayIdx } = tripPhase();
+  const groups = [];
+  state.trip.days.forEach((d, i) => {
+    const last = groups[groups.length - 1];
+    if (last && last.city === d.city) last.days.push(i);
+    else groups.push({ city: d.city, days: [i] });
+  });
+  const showToday = phase === 'during' && state.dayIndex !== todayIdx;
+  $('.day-picker').innerHTML = `
+    ${showToday ? `<button type="button" class="today-jump" data-action="go-today">${icon('today')}<span>Oggi</span></button>` : ''}
+    <div class="day-scroll">
+      ${groups.map((g) => {
+        const c = state.trip.cities.find((x) => x.id === g.city);
+        const a = g.days[0] + 1, b = g.days[g.days.length - 1] + 1;
+        return `<div class="city-group" role="group" aria-label="${esc(c?.name)}, giorni ${a}–${b}">
+          <p class="city-label"><span class="city-name">${esc(c?.name)}</span></p>
+          <div class="chips">${g.days.map((i) => {
+            const d = state.trip.days[i];
+            const isToday = phase === 'during' && i === todayIdx;
+            return `<button type="button" class="chip${i === state.dayIndex ? ' is-on' : ''}${isToday ? ' is-today' : ''}" data-day="${i}"
+              aria-pressed="${i === state.dayIndex}" aria-label="${esc(longDate(d.date))}, giorno ${i + 1}${isToday ? ', oggi' : ''}">
+              <span class="chip-wd">${esc(isToday ? 'oggi' : shortWeekday(d.date))}</span><span class="chip-n">${dayNumber(d.date)}</span></button>`;
+          }).join('')}</div></div>`;
+      }).join('')}
+    </div>`;
+  const on = $('.chip.is-on');
+  if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
+}
+
+/* Annotates the stops: number, now/next/done state for today. */
+function annotate(day) {
+  const city = cityOf(day);
+  const isToday = day.date === todayFor(day);
+  const now = isToday ? (params.get('ora') ? toMinutes(params.get('ora')) : nowMinutesIn(city.tz)) : null;
+  let currentIdx = -1;
+  if (isToday) day.stops.forEach((s, i) => { if (toMinutes(s.time) <= now) currentIdx = i; });
+  const stops = day.stops.map((s, i) => {
+    let st = '';
+    if (isToday) {
+      if (i < currentIdx) st = 'done';
+      else if (i === currentIdx) st = 'now';
+      else if (i === currentIdx + 1) st = 'next';
+    }
+    return { ...s, n: i + 1, st, done: st === 'done' };
+  });
+  return { city, isToday, now, stops };
+}
+
+function renderView() {
+  const v = $('#view');
+  if (SHARED && !state.trip.days.length) v.innerHTML = viewSharedStatus();
+  else if (state.view === 'prenotazioni') v.innerHTML = viewBookings();
+  else if (state.view === 'altro') v.innerHTML = viewMore();
+  else v.innerHTML = viewDay();
+}
+
+function viewDay() {
+  const day = state.trip.days[state.dayIndex];
+  if (!day) return `<div class="empty"><h2>Nessun giorno</h2><p>Il viaggio non ha ancora giorni.</p></div>`;
+  const { city, stops } = annotate(day);
+  const phase = tripPhase();
+  const offset = utcOffsetLabel(city.tz, day.date);
+  const bookings = stops.filter((s) => s.booking).length;
+  let banner = '';
+  if (phase.phase === 'before') banner = `<p class="banner">${icon('today')}<span>${phase.daysTo === 1 ? 'Si parte domani' : `Si parte tra ${phase.daysTo} giorni`}</span></p>`;
+  if (phase.phase === 'after') banner = `<p class="banner banner-quiet">${icon('check')}<span>Viaggio concluso. Qui sotto l’ultimo giorno.</span></p>`;
+  if (SHARED && state.shared.status === 'stale') banner += `<p class="banner banner-quiet">${icon('offline')}<span>${esc(state.shared.message)}</span></p>`;
+
+  const summary = stops.length
+    ? `${stops.length} ${stops.length === 1 ? 'tappa' : 'tappe'}${bookings ? ` · ${bookings} ${bookings === 1 ? 'prenotazione' : 'prenotazioni'}` : ''} · dalle ${stops[0].time}`
+    : 'Giornata libera';
+
+  const editBar = state.editing ? `<p class="edit-note">${icon('edit')}<span>Stai modificando. Le modifiche si salvano su questo dispositivo.</span></p>` : '';
+
+  let list;
+  if (!stops.length) {
+    list = `<div class="empty">
+      <h3>Nessuna tappa in programma</h3>
+      <p>${READ_ONLY ? 'Giornata libera: niente orari da rispettare.' : 'Una giornata libera, oppure ancora da organizzare.'}</p>
+      ${READ_ONLY ? '' : `<button type="button" class="btn btn-primary" data-action="add-stop">${icon('plus')}<span>Aggiungi una tappa</span></button>`}
+    </div>`;
+  } else {
+    list = `<ol class="stops">${stops.map((s, i) => (state.editing ? stopEditor(s, i, stops.length) : stopCard(s, city))
+      + (!state.editing && s.transfer && i < stops.length - 1 && s.st !== 'done' ? transferRow(s.transfer) : '')).join('')}</ol>
+      ${state.editing ? `<button type="button" class="btn btn-add" data-action="add-stop">${icon('plus')}<span>Aggiungi tappa</span></button>` : ''}`;
+  }
+
+  return `
+    ${banner}
+    <header class="day-head">
+      <h1>${esc(longDate(day.date))}</h1>
+      <p class="day-meta"><strong>${esc(city.name)}</strong> · giorno ${state.dayIndex + 1} di ${state.trip.days.length} · ora locale ${esc(offset)}</p>
+      <p class="day-summary">${esc(summary)}</p>
+    </header>
+    ${editBar}
+    ${list}`;
+}
+
+function mapsHref(s) {
+  const q = typeof s.lat === 'number' ? `${s.lat},${s.lng}` : `${s.name}, ${s.address || ''}`;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+}
+
+function stopCard(s, city) {
+  // Stops already done today: one compact line, so "now" and "next" rise toward the top.
+  if (s.st === 'done') {
+    return `
+    <li class="stop stop-done" id="stop-${s.id}" data-id="${s.id}" data-state="done"${state.activeStop === s.id ? ' data-active' : ''}>
+      <span class="stop-num" aria-hidden="true">${s.n}</span>
+      <p class="stop-done-row"><time class="num">${esc(s.time)}</time>
+        <button type="button" class="stop-focus" data-action="focus-stop" data-id="${s.id}">${esc(s.name || 'Tappa senza nome')}</button>
+        ${s.booking?.code ? `<button type="button" class="icon-btn" data-action="copy" data-code="${esc(s.booking.code)}" aria-label="Copia il codice ${esc(s.booking.code)}">${icon('copy')}</button>` : ''}
+      </p>
+    </li>`;
+  }
+  const stateLabel = { now: 'Adesso', next: 'Prossima', done: '' }[s.st] || '';
+  const open = state.openBookings.has(s.id);
+  const depTz = s.tz && s.tz !== city.tz ? `<span class="tz">ora di ${esc(tzCity(s.tz))} ${esc(utcOffsetLabel(s.tz))}</span>` : '';
+  const arrive = s.arrive ? `<p class="stop-arrive">${icon('flight')}<span>Arrivo <strong class="num">${esc(s.arrive.time)}</strong>${s.arrive.dayOffset ? ` <span class="plus">+${s.arrive.dayOffset} g</span>` : ''} · ${esc(s.arrive.place || '')} <span class="tz">ora di ${esc(tzCity(s.arrive.tz))} ${esc(utcOffsetLabel(s.arrive.tz))}</span></span></p>` : '';
+  const booking = s.booking ? bookingBlock(s, open) : '';
+  return `
+    <li class="stop" id="stop-${s.id}" data-id="${s.id}" ${s.st ? `data-state="${s.st}"` : ''}${state.activeStop === s.id ? ' data-active' : ''}>
+      <span class="stop-num" aria-hidden="true">${s.n}</span>
+      <div class="stop-body">
+        <p class="stop-time"><time class="num">${esc(s.time)}</time>${depTz}${stateLabel ? `<span class="pill pill-${s.st}">${stateLabel}</span>` : ''}</p>
+        <h3 class="stop-name"><button type="button" class="stop-focus" data-action="focus-stop" data-id="${s.id}">${esc(s.name || 'Tappa senza nome')}</button></h3>
+        ${s.address ? `<p class="stop-addr">${icon(s.kind || 'place')}<span>${esc(s.address)}</span></p>` : ''}
+        ${arrive}
+        ${s.note ? `<p class="stop-note">${icon('note')}<span>${esc(s.note)}</span></p>` : ''}
+        ${booking}
+        <a class="maps-link" href="${mapsHref(s)}" target="_blank" rel="noopener">${icon('maps')}<span>Apri in Maps</span></a>
+      </div>
+    </li>`;
+}
+
+function bookingBlock(s, open) {
+  const b = s.booking;
+  const more = detailsList(b) + docsList(b);
+  const nDocs = (b.docs || []).length;
+  const head = `${icon('ticket')}<span class="booking-type">${esc(b.type || 'Prenotazione')}</span>${b.code ? `<code class="code">${esc(b.code)}</code>` : ''}${nDocs ? `<span class="booking-docs" aria-label="${nDocs} ${nDocs === 1 ? 'documento' : 'documenti'}">${icon('clip')}${nDocs}</span>` : ''}`;
+  return `
+    <div class="booking${open && more ? ' is-open' : ''}">
+      <div class="booking-row">
+        ${more
+          ? `<button type="button" class="booking-toggle" data-action="toggle-booking" data-id="${s.id}" aria-expanded="${open}" aria-controls="bk-${s.id}">${head}${icon('chevronDown', 'caret')}</button>`
+          : `<p class="booking-toggle">${head}</p>`}
+        ${b.code ? `<button type="button" class="icon-btn" data-action="copy" data-code="${esc(b.code)}" aria-label="Copia il codice ${esc(b.code)}">${icon('copy')}</button>` : ''}
+      </div>
+      ${more ? `<div class="booking-more" id="bk-${s.id}" ${open ? '' : 'hidden'}>${more}</div>` : ''}
+    </div>`;
+}
+
+function bookingEditor(s, dayi) {
+  const attrs = `data-id="${s.id}" data-dayi="${dayi}"`;
+  if (!s.booking) {
+    return `<button type="button" class="btn btn-add" data-action="add-booking" ${attrs}>${icon('ticket')}<span>Aggiungi prenotazione</span></button>`;
+  }
+  const b = s.booking;
+  const rows = b.details || [];
+  const docs = b.docs || [];
+  return `
+    <fieldset class="bk-edit" ${attrs}>
+      <legend>Prenotazione</legend>
+      <div class="row row-2">
+        <label class="field"><span>Tipo</span><input name="bkType" value="${esc(b.type)}" list="bk-types" placeholder="Hotel, Volo…" autocomplete="off"></label>
+        <label class="field"><span>Codice</span><input name="bkCode" class="code-input" value="${esc(b.code)}" placeholder="es. 4821-KY" autocomplete="off" spellcheck="false" autocapitalize="characters"></label>
+      </div>
+      <div class="bk-sec">
+        <p class="bk-sec-head">Dettagli</p>
+        ${rows.length ? `<div class="detail-rows">${rows.map(([k, v], i) => `
+          <div class="detail-row">
+            <input name="dk" value="${esc(k)}" list="bk-keys" placeholder="Voce" aria-label="Voce del dettaglio ${i + 1}" autocomplete="off">
+            <input name="dv" value="${esc(v)}" placeholder="Valore" aria-label="Valore del dettaglio ${i + 1}" autocomplete="off">
+            <button type="button" class="icon-btn" data-action="remove-detail" data-i="${i}" aria-label="Rimuovi il dettaglio ${i + 1}">${icon('close')}</button>
+          </div>`).join('')}</div>` : '<p class="bk-sec-hint">Check-in, posti, numero del volo, contatti…</p>'}
+        <button type="button" class="link-btn" data-action="add-detail">${icon('plus')}<span>Aggiungi dettaglio</span></button>
+      </div>
+      <div class="bk-sec">
+        <p class="bk-sec-head">Documenti <span>salvati su questo dispositivo, si aprono anche offline</span></p>
+        ${docs.length ? `<ul class="doc-list doc-list-edit">${docs.map((d) => `
+          <li>${docLink(d)}
+            <button type="button" class="icon-btn" data-action="remove-doc" data-doc="${esc(d.id)}" aria-label="Rimuovi ${esc(d.name)}">${icon('trash')}</button>
+          </li>`).join('')}</ul>` : ''}
+        <label class="btn btn-ghost btn-s attach">${icon('clip')}<span>Allega PDF o foto</span><input type="file" accept="${ACCEPT}" multiple data-action="attach-doc" ${attrs} hidden></label>
+      </div>
+      <div class="bk-edit-foot"><button type="button" class="btn btn-danger btn-s" data-action="remove-booking">${icon('trash')}<span>Rimuovi prenotazione</span></button></div>
+    </fieldset>`;
+}
+
+function transferRow(t) {
+  return `<li class="transfer" aria-label="Spostamento: ${esc(MODE_LABEL[t.mode] || '')}, ${esc(duration(t.minutes))}">
+    ${icon(t.mode)}<span>${esc(t.label || MODE_LABEL[t.mode] || '')} · ${esc(duration(t.minutes))}</span></li>`;
+}
+
+function stopEditor(s, i, total) {
+  const kinds = Object.entries(KIND_LABEL).map(([k, l]) => `<option value="${k}"${s.kind === k ? ' selected' : ''}>${l}</option>`).join('');
+  const modes = `<option value="">Nessuno</option>` + Object.entries(MODE_LABEL).map(([k, l]) => `<option value="${k}"${s.transfer?.mode === k ? ' selected' : ''}>${l}</option>`).join('');
+  const f = (name, label, value, attrs = '') => `<label class="field"><span>${label}</span><input name="${name}" value="${esc(value ?? '')}" ${attrs}></label>`;
+  return `
+    <li class="stop stop-edit" data-id="${s.id}">
+      <span class="stop-num" aria-hidden="true">${s.n}</span>
+      <form class="stop-form" data-id="${s.id}" aria-label="Tappa ${s.n}">
+        <div class="row row-2">
+          ${f('time', 'Orario', s.time, 'type="time" required')}
+          <label class="field"><span>Tipo</span><select name="kind">${kinds}</select></label>
+        </div>
+        ${f('name', 'Nome', s.name, 'required autocomplete="off"')}
+        ${f('address', 'Indirizzo', s.address, 'autocomplete="off"')}
+        <label class="field"><span>Note</span><textarea name="note" rows="2">${esc(s.note || '')}</textarea></label>
+        ${bookingEditor(s, state.dayIndex)}
+        ${i < total - 1 ? `<fieldset><legend>Spostamento verso la tappa ${s.n + 1}</legend>
+          <div class="row row-3">
+            <label class="field"><span>Mezzo</span><select name="mode">${modes}</select></label>
+            ${f('minutes', 'Minuti', s.transfer?.minutes, 'type="number" min="0" step="1" inputmode="numeric"')}
+            ${f('line', 'Linea', s.transfer?.label, 'placeholder="Bus 207"')}
+          </div></fieldset>` : ''}
+        <div class="edit-actions">
+          <button type="button" class="icon-btn" data-action="move-up" data-id="${s.id}" ${i === 0 ? 'disabled' : ''} aria-label="Sposta su">${icon('up')}</button>
+          <button type="button" class="icon-btn" data-action="move-down" data-id="${s.id}" ${i === total - 1 ? 'disabled' : ''} aria-label="Sposta giù">${icon('down')}</button>
+          <button type="button" class="btn btn-danger" data-action="delete-stop" data-id="${s.id}">${icon('trash')}<span>Elimina</span></button>
+        </div>
+      </form>
+    </li>`;
+}
+
+function viewBookings() {
+  const rows = [];
+  state.trip.days.forEach((d, i) => d.stops.forEach((s) => { if (s.booking) rows.push({ d, i, s }); }));
+  const head = `<header class="day-head"><h1>Prenotazioni</h1>${rows.length ? `<p class="day-summary">${rows.length} in tutto il viaggio, in ordine di giorno</p>` : ''}</header>`;
+  const hint = state.editing ? `<p class="edit-note">${icon('edit')}<span>Stai modificando le prenotazioni. Per aggiungerne una, apri il giorno e usa “Aggiungi prenotazione” sulla tappa.</span></p>` : '';
+  if (!rows.length) {
+    return `${head}${hint}<div class="empty"><h3>Nessuna prenotazione</h3><p>Le prenotazioni aggiunte alle tappe compaiono qui, in ordine di giorno.</p></div>`;
+  }
+  const when = (d, i, s) => `<p class="bk-when"><span class="num">${esc(dayMonth(d.date))}</span> · giorno ${i + 1} · <span class="num">${esc(s.time)}</span></p>`;
+  if (state.editing) {
+    return `${head}${hint}<ul class="bk-list">${rows.map(({ d, i, s }) => `
+      <li class="bk-item bk-item-edit">
+        <div class="bk-edit-head">${when(d, i, s)}<h3>${esc(s.name || 'Tappa senza nome')}</h3></div>
+        <form class="bk-form" onsubmit="return false">${bookingEditor(s, i)}</form>
+      </li>`).join('')}</ul>`;
+  }
+  return `${head}
+    <ul class="bk-list">${rows.map(({ d, i, s }) => `
+      <li class="bk-item">
+        <div class="bk-main">
+          ${when(d, i, s)}
+          <h3>${esc(s.name || 'Tappa senza nome')}</h3>
+          <p class="bk-type">${icon(s.kind || 'ticket')}<span>${esc(s.booking.type || 'Prenotazione')}</span></p>
+        </div>
+        <div class="bk-side">
+          ${s.booking.code ? `<button type="button" class="code-btn" data-action="copy" data-code="${esc(s.booking.code)}" aria-label="Copia il codice ${esc(s.booking.code)}"><code class="code">${esc(s.booking.code)}</code>${icon('copy')}</button>` : ''}
+        </div>
+        ${detailsList(s.booking) || (s.booking.docs || []).length ? `<div class="bk-more">${detailsList(s.booking)}${docsList(s.booking)}</div>` : ''}
+        <div class="bk-foot"><button type="button" class="link-btn" data-action="goto-stop" data-day="${i}" data-id="${s.id}">Vai al giorno ${icon('chevron')}</button></div>
+      </li>`).join('')}</ul>`;
+}
+
+function viewMore() {
+  const t = state.trip;
+  const cities = t.cities.map((c) => {
+    const ds = t.days.map((d, i) => (d.city === c.id ? i + 1 : null)).filter(Boolean);
+    return ds.length ? `<li><strong>${esc(c.name)}</strong><span>${ds.length === 1 ? `giorno ${ds[0]}` : `giorni ${ds[0]}–${ds[ds.length - 1]}`} · ${esc(utcOffsetLabel(c.tz))}</span></li>` : '';
+  }).join('');
+  return `
+    <header class="day-head"><h1>${esc(t.title)}</h1><p class="day-summary">${t.days.length} giorni${t.travellers ? ` · ${t.travellers} viaggiatori` : ''}</p></header>
+    ${t.sample && !t.edited ? `<p class="banner banner-quiet">${icon('note')}<span>Questo è un viaggio di esempio con dati inventati. Le tue modifiche lo sostituiscono.</span></p>` : ''}
+    <section class="more-sec"><h2>Città</h2><ul class="city-list">${cities}</ul></section>
+    <section class="more-sec">
+      <h2>Offline</h2>
+      <p class="more-text" id="offline-status">${navigator.serviceWorker?.controller ? 'Itinerario, codici e documenti allegati sono salvati su questo dispositivo e si consultano anche senza rete.' : 'Al primo caricamento online l’itinerario viene salvato per l’uso senza rete.'}</p>
+    </section>
+    ${SHARED ? `
+    <section class="more-sec">
+      <h2>Viaggio condiviso</h2>
+      <p class="more-text">Questa è la versione in sola lettura condivisa dall’organizzatore.${state.shared.publishedAt ? ` Ultimo aggiornamento: ${esc(formatStamp(state.shared.publishedAt))}.` : ''} Ogni volta che apri il link con la rete, scarica la versione più recente.</p>
+    </section>` : ''}
+    ${READ_ONLY ? '' : `
+    ${shareSection()}
+    <section class="more-sec">
+      <h2>Dati del viaggio</h2>
+      <div class="btn-row">
+        <button type="button" class="btn btn-ghost" data-action="export">${icon('download')}<span>Esporta file</span></button>
+        <label class="btn btn-ghost">${icon('upload')}<span>Importa file</span><input type="file" accept="application/json,.json" data-action="import" hidden></label>
+        ${t.edited ? `<button type="button" class="btn btn-danger" data-action="reset">${icon('trash')}<span>Ripristina esempio</span></button>` : ''}
+      </div>
+    </section>`}`;
+}
+
+/* ---------- Shared link: companion side ---------- */
+
+const fmtStamp = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+function formatStamp(iso) { try { return fmtStamp.format(new Date(iso)); } catch { return ''; } }
+
+function viewSharedStatus() {
+  const s = state.shared;
+  if (s.status === 'loading') {
+    return `<div class="empty share-wait" role="status"><span class="spinner" aria-hidden="true"></span><h2>Apro il viaggio condiviso…</h2><p>Scarico e decifro l’itinerario.</p></div>`;
+  }
+  return `<div class="empty"><h2>${esc(s.title || 'Non riesco ad aprire il viaggio')}</h2><p>${esc(s.message)}</p>
+    ${s.retry ? `<button type="button" class="btn btn-primary" data-action="shared-retry">Riprova</button>` : ''}</div>`;
+}
+
+async function loadShared() {
+  const cached = loadSharedCache();
+  if (!SHARED.key) {
+    Object.assign(state.shared, { status: 'error', title: 'Link incompleto', message: 'Manca la parte finale del link, quella dopo “#”, che contiene la chiave. Chiedi all’organizzatore di rimandarti il link intero.' });
+    render(); return;
+  }
+  try {
+    const bundle = await decryptBundle(await fetchShared(SHARED.id), SHARED.key);
+    for (const d of bundle.docs || []) await putDoc(docFromBundle(d), d.id);
+    try { localStorage.setItem(SHARED_KEY, JSON.stringify({ trip: bundle.trip, publishedAt: bundle.publishedAt })); } catch { /* without a cache it only works online */ }
+    const first = !cached;
+    const updated = cached && cached.publishedAt !== bundle.publishedAt;
+    state.trip = bundle.trip;
+    Object.assign(state.shared, { status: 'ok', publishedAt: bundle.publishedAt, message: '' });
+    if (first) state.dayIndex = tripPhase().index;
+    render();
+    if (updated) toast('Itinerario aggiornato dall’organizzatore');
+  } catch (e) {
+    const msg = {
+      offline: 'Senza rete non riesco a scaricarlo. Riaprilo quando sei online: dopo la prima volta funziona anche offline.',
+      'not-found': 'L’organizzatore non l’ha ancora pubblicato, oppure ha rinnovato il link. Se l’ha appena pubblicato, riprova tra un minuto.',
+      key: 'Il link non è corretto: la chiave non apre questo viaggio. Chiedi all’organizzatore di rimandartelo.',
+    }[e.code] || 'Si è verificato un errore nello scaricare il viaggio. Riprova tra poco.';
+    if (cached && e.code !== 'key') {
+      Object.assign(state.shared, { status: 'stale', message: `${e.code === 'offline' ? 'Senza rete' : 'Aggiornamento non riuscito'}: stai vedendo la versione salvata${cached.publishedAt ? ` del ${formatStamp(cached.publishedAt)}` : ''}.` });
+    } else {
+      state.trip = { title: 'Viaggio condiviso', cities: [], days: [] };
+      Object.assign(state.shared, { status: 'error', title: e.code === 'key' ? 'Link non valido' : e.code === 'not-found' ? 'Viaggio non disponibile' : 'Non riesco ad aprire il viaggio', message: msg, retry: e.code !== 'key' });
+    }
+    render();
+  }
+}
+
+/* ---------- Shared link: organizer side ---------- */
+
+const allDocs = () => state.trip.days.flatMap((d, i) => d.stops.flatMap((s) => (s.booking?.docs || []).map((doc) => ({ doc, stop: s, day: i }))));
+
+function shareSection() {
+  const t = state.trip;
+  const sh = t.share || {};
+  const cfg = loadPublishSettings() || {};
+  const st = state.shareStatus;
+  const busy = st?.kind === 'busy';
+  const link = sh.id && sh.key && cfg.site ? shareLink(cfg.site, sh.id, sh.key) : '';
+  const pending = sh.publishedAt && t.updatedAt && t.updatedAt > sh.publishedAt;
+  const docs = allDocs();
+  const chosen = new Set(sh.docs || []);
+  const canGitHub = !!(cfg.site && cfg.repo && cfg.token);
+
+  return `
+    <section class="more-sec share-sec" aria-labelledby="share-h">
+      <h2 id="share-h">Link per i compagni</h2>
+      <p class="more-text">Il viaggio viene pubblicato cifrato sul tuo sito: solo chi ha il link può leggerlo, in sola lettura. Dopo ogni modifica pubblica di nuovo, e il link resta lo stesso.</p>
+
+      ${link && sh.publishedAt ? `
+      <div class="share-link">
+        <input class="link-field" value="${esc(link)}" readonly aria-label="Link per i compagni" spellcheck="false">
+        <button type="button" class="btn btn-primary btn-s" data-action="copy" data-code="${esc(link)}" data-label="Link">${icon('copy')}<span>Copia</span></button>
+      </div>
+      <p class="share-meta">Pubblicato il ${esc(formatStamp(sh.publishedAt))}${pending ? ' · <strong>ci sono modifiche non ancora pubblicate</strong>' : ''}</p>` : ''}
+
+      <fieldset class="share-docs">
+        <legend>Documenti da includere</legend>
+        ${docs.length ? `<ul>${docs.map(({ doc, stop, day }) => `
+          <li><label class="check">
+            <input type="checkbox" data-action="share-doc" value="${esc(doc.id)}" ${chosen.has(doc.id) ? 'checked' : ''}>
+            <span><strong>${esc(doc.name)}</strong><small>Giorno ${day + 1} · ${esc(stop.name || 'Tappa senza nome')} · ${esc(formatSize(doc.size))}</small></span>
+          </label></li>`).join('')}</ul>` : '<p class="bk-sec-hint">Nessun documento allegato alle prenotazioni.</p>'}
+      </fieldset>
+
+      <div class="btn-row">
+        <button type="button" class="btn btn-primary" data-action="publish" ${!canGitHub || busy ? 'disabled' : ''}>${icon('share')}<span>${sh.publishedAt ? 'Pubblica aggiornamento' : 'Pubblica il link'}</span></button>
+        <button type="button" class="btn btn-ghost" data-action="publish-file" ${!cfg.site || busy ? 'disabled' : ''}>${icon('download')}<span>Scarica il file da caricare</span></button>
+      </div>
+      ${!cfg.site ? '<p class="share-meta">Per prima cosa compila le impostazioni di pubblicazione qui sotto.</p>' : ''}
+      <p class="share-status${st ? ` is-${st.kind}` : ''}" role="status" aria-live="polite">${st ? `${st.kind === 'busy' ? '<span class="spinner" aria-hidden="true"></span>' : icon(st.kind === 'ok' ? 'check' : 'offline')}<span>${esc(st.msg)}</span>` : ''}</p>
+
+      <details class="share-settings" ${cfg.site ? '' : 'open'}>
+        <summary>Impostazioni di pubblicazione (GitHub Pages)</summary>
+        <form class="share-form" data-action="save-publish" novalidate>
+          <label class="field"><span>Indirizzo del sito</span><input name="site" type="url" value="${esc(cfg.site || '')}" placeholder="https://tuonome.github.io/tripplanner/" autocomplete="off" spellcheck="false" required></label>
+          <div class="row row-2">
+            <label class="field"><span>Repository</span><input name="repo" value="${esc(cfg.repo || '')}" placeholder="tuonome/tripplanner" autocomplete="off" spellcheck="false"></label>
+            <label class="field"><span>Branch</span><input name="branch" value="${esc(cfg.branch || 'main')}" autocomplete="off" spellcheck="false"></label>
+          </div>
+          <label class="field"><span>Token GitHub</span><input name="token" type="password" value="${esc(cfg.token || '')}" placeholder="github_pat_…" autocomplete="off" spellcheck="false"></label>
+          <p class="share-help">Crea un <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">token “fine-grained”</a> con accesso al solo repository del sito e permesso <strong>Contents: Read and write</strong>. Resta salvato solo in questo browser. Senza token puoi comunque scaricare il file e caricarlo a mano nella cartella <code>${SHARE_DIR}/</code> del sito.</p>
+          <div class="btn-row">
+            <button type="submit" class="btn btn-ghost btn-s">${icon('check')}<span>Salva impostazioni</span></button>
+            ${cfg.site ? `<button type="button" class="btn btn-danger btn-s" data-action="forget-publish">${icon('trash')}<span>Dimentica</span></button>` : ''}
+          </div>
+        </form>
+      </details>
+
+      <div class="share-foot">
+        <a class="link-btn" href="?vista=condivisa" target="_blank" rel="noopener">Anteprima in sola lettura ${icon('maps')}</a>
+        ${sh.id ? `<button type="button" class="link-btn link-danger" data-action="rotate-link" ${busy ? 'disabled' : ''}>Rinnova il link</button>` : ''}
+      </div>
+    </section>`;
+}
+
+function setShareStatus(kind, msg) {
+  state.shareStatus = kind ? { kind, msg } : null;
+  if (state.view === 'altro') renderView();
+}
+
+async function ensureShareIdentity() {
+  const sh = (state.trip.share ||= { docs: [] });
+  if (!sh.id || !sh.key) { sh.id = newShareId(); sh.key = await newShareKey(); saveTrip({ touch: false }); }
+  return sh;
+}
+
+async function publish(mode) {
+  const cfg = loadPublishSettings();
+  if (!cfg?.site) { setShareStatus('error', 'Compila prima l’indirizzo del sito.'); return; }
+  try {
+    const sh = await ensureShareIdentity();
+    setShareStatus('busy', 'Preparo e cifro il viaggio…');
+    const bundle = await buildBundle(state.trip, sh.docs || []);
+    const text = await encryptBundle(bundle, sh.key);
+    if (text.length > MAX_BUNDLE_BYTES) {
+      setShareStatus('error', `Il viaggio cifrato pesa ${formatSize(text.length)}: troppo per la pubblicazione. Togli qualche documento dalla selezione.`);
+      return;
+    }
+    if (mode === 'file') {
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      Object.assign(document.createElement('a'), { href: url, download: `${sh.id}.json` }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      sh.publishedAt = bundle.publishedAt; saveTrip({ touch: false });
+      setShareStatus('ok', `File pronto: caricalo nella cartella ${SHARE_DIR}/ del sito con il nome ${sh.id}.json. Poi il link qui sopra funziona.`);
+      return;
+    }
+    setShareStatus('busy', `Pubblico su GitHub (${formatSize(text.length)})…`);
+    await publishToGitHub(cfg, sh.id, text);
+    sh.publishedAt = bundle.publishedAt; saveTrip({ touch: false });
+    setShareStatus('ok', 'Pubblicato. Il link funziona tra circa un minuto, il tempo che GitHub Pages aggiorni il sito.');
+  } catch (e) {
+    setShareStatus('error', e.message || 'Pubblicazione non riuscita.');
+  }
+}
+
+async function rotateLink() {
+  const sh = state.trip.share;
+  if (!sh?.id || !confirm('Creare un nuovo link? Quello attuale smetterà di funzionare e dovrai mandare il nuovo ai compagni.')) return;
+  const cfg = loadPublishSettings();
+  const oldId = sh.id;
+  sh.id = newShareId(); sh.key = await newShareKey(); delete sh.publishedAt;
+  saveTrip({ touch: false });
+  if (cfg?.token && cfg.repo) {
+    setShareStatus('busy', 'Ritiro il vecchio link…');
+    try { await unpublishFromGitHub(cfg, oldId); setShareStatus('ok', 'Vecchio link ritirato. Pubblica per attivare quello nuovo.'); }
+    catch (e) { setShareStatus('error', `Nuovo link creato, ma non sono riuscito a rimuovere il vecchio file: ${e.message}`); }
+  } else {
+    setShareStatus('ok', `Nuovo link creato. Pubblica per attivarlo e cancella dal sito il vecchio file ${SHARE_DIR}/${oldId}.json.`);
+  }
+}
+
+/* ---------- Interaction ---------- */
+
+function selectStop(id) {
+  state.activeStop = id;
+  if (state.view !== 'oggi' && state.view !== 'mappa') state.view = 'oggi';
+  document.querySelectorAll('.stop[data-active]').forEach((el) => el.removeAttribute('data-active'));
+  const el = document.getElementById(`stop-${id}`);
+  if (el) {
+    el.setAttribute('data-active', '');
+    el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+  }
+  dayMap.setActive(id);
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = $('.toast');
+  t.textContent = msg;
+  t.classList.add('is-on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('is-on'), 2200);
+}
+
+async function copy(text, label = 'Codice') {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const ta = Object.assign(document.createElement('textarea'), { value: text });
+    document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove();
+  }
+  toast(label === 'Link' ? 'Link copiato' : `Codice ${text} copiato`);
+}
+
+const currentDay = () => state.trip.days[state.dayIndex];
+const stopAt = (dayi, id) => state.trip.days[dayi]?.stops.find((s) => s.id === id);
+const refocus = (sel) => requestAnimationFrame(() => document.querySelector(sel)?.focus());
+
+/* On exiting Modifica: empty detail rows go away, empty bookings disappear. */
+function cleanupBookings() {
+  let changed = false;
+  state.trip.days.forEach((d) => d.stops.forEach((s) => {
+    const b = s.booking;
+    if (!b) return;
+    const details = (b.details || []).map(([k, v]) => [String(k || '').trim(), String(v || '').trim()]).filter(([k, v]) => k || v);
+    if (details.length !== (b.details || []).length) changed = true;
+    b.details = details;
+    if (!b.type && !b.code && !details.length && !(b.docs || []).length) { s.booking = undefined; changed = true; }
+  }));
+  if (changed) saveTrip();
+}
+
+/* Removes from IndexedDB the documents no booking references any more. */
+async function gcDocs() {
+  try {
+    const used = new Set(state.trip.days.flatMap((d) => d.stops.flatMap((s) => (s.booking?.docs || []).map((x) => x.id))));
+    const ids = await allDocIds();
+    await deleteDocs(ids.filter((x) => !used.has(x)));
+  } catch { /* cleanup only: an error here loses nothing */ }
+}
+const findStop = (id) => currentDay().stops.findIndex((s) => s.id === id);
+
+app.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-action], [data-view], [data-day]');
+  if (!b) return;
+  if (b.dataset.view) {
+    state.view = b.dataset.view;
+    // In the shared link the "#" fragment holds the key: never overwrite it.
+    if (!SHARED) history.replaceState(null, '', state.view === 'oggi' ? location.pathname + location.search : `#${state.view}`);
+    render();
+    if (state.view === 'mappa') dayMap.refresh();
+    $('#view').focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+    return;
+  }
+  if (b.dataset.day && !b.dataset.action) {
+    state.dayIndex = Number(b.dataset.day); state.activeStop = null; state.openBookings.clear();
+    if (state.view !== 'mappa') state.view = 'oggi';
+    render(); return;
+  }
+  const a = b.dataset.action, id = b.dataset.id;
+  switch (a) {
+    case 'go-today': state.dayIndex = tripPhase().index; state.activeStop = null; render(); break;
+    case 'edit-start': state.editing = true; if (state.view !== 'prenotazioni') state.view = 'oggi'; render(); break;
+    case 'edit-done': cleanupBookings(); state.editing = false; render(); toast('Modifiche salvate'); gcDocs(); break;
+    case 'add-booking': {
+      const s = stopAt(Number(b.dataset.dayi), id);
+      if (!s) return;
+      s.booking = { type: DEFAULT_BK_TYPE[s.kind] || '', code: '', details: [], docs: [] };
+      saveTrip(); render();
+      refocus(`.bk-edit[data-id="${id}"] input[name="bkCode"]`);
+      break;
+    }
+    case 'remove-booking': {
+      const fs = b.closest('.bk-edit'), s = stopAt(Number(fs.dataset.dayi), fs.dataset.id);
+      const prev = s.booking;
+      s.booking = undefined; saveTrip(); render();
+      toastUndo('Prenotazione rimossa', () => { s.booking = prev; saveTrip(); render(); });
+      break;
+    }
+    case 'add-detail': {
+      const fs = b.closest('.bk-edit'), s = stopAt(Number(fs.dataset.dayi), fs.dataset.id);
+      (s.booking.details ||= []).push(['', '']); saveTrip(); render();
+      requestAnimationFrame(() => {
+        const inputs = document.querySelectorAll(`.bk-edit[data-id="${s.id}"] input[name="dk"]`);
+        inputs[inputs.length - 1]?.focus();
+      });
+      break;
+    }
+    case 'remove-detail': {
+      const fs = b.closest('.bk-edit'), s = stopAt(Number(fs.dataset.dayi), fs.dataset.id);
+      s.booking.details.splice(Number(b.dataset.i), 1); saveTrip(); render();
+      refocus(`.bk-edit[data-id="${s.id}"] [data-action="add-detail"]`);
+      break;
+    }
+    case 'remove-doc': {
+      const fs = b.closest('.bk-edit'), s = stopAt(Number(fs.dataset.dayi), fs.dataset.id);
+      const idx = s.booking.docs.findIndex((d) => d.id === b.dataset.doc);
+      const [removed] = s.booking.docs.splice(idx, 1);
+      saveTrip(); render();
+      toastUndo(`“${removed.name}” rimosso`, () => { s.booking.docs.splice(idx, 0, removed); saveTrip(); render(); });
+      break;
+    }
+    case 'focus-stop': selectStop(id); break;
+    case 'toggle-booking':
+      if (state.openBookings.has(id)) state.openBookings.delete(id); else state.openBookings.add(id);
+      { const box = b.closest('.booking'); const open = state.openBookings.has(id);
+        box.classList.toggle('is-open', open); b.setAttribute('aria-expanded', open); box.querySelector('.booking-more').hidden = !open; }
+      break;
+    case 'copy': copy(b.dataset.code, b.dataset.label); break;
+    case 'goto-stop': state.dayIndex = Number(b.dataset.day); state.view = 'oggi'; state.openBookings.add(id); render(); selectStop(id); break;
+    case 'add-stop': {
+      if (READ_ONLY) return;
+      state.editing = true;
+      const stops = currentDay().stops;
+      const last = stops[stops.length - 1];
+      const t = last ? Math.min(toMinutes(last.time) + 120, 23 * 60) : 9 * 60;
+      const newId = `s${Date.now().toString(36)}`;
+      stops.push({ id: newId, time: `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`, name: '', kind: 'place', address: '' });
+      saveTrip(); render();
+      $(`.stop-form[data-id="${newId}"] input[name="name"]`)?.focus();
+      break;
+    }
+    case 'move-up': case 'move-down': {
+      const stops = currentDay().stops, i = findStop(id), j = a === 'move-up' ? i - 1 : i + 1;
+      if (j < 0 || j >= stops.length) return;
+      [stops[i], stops[j]] = [stops[j], stops[i]];
+      saveTrip(); render();
+      $(`[data-action="${a}"][data-id="${id}"]`)?.focus();
+      break;
+    }
+    case 'delete-stop': {
+      const stops = currentDay().stops, i = findStop(id);
+      const name = stops[i].name || 'Tappa senza nome';
+      const [removed] = stops.splice(i, 1);
+      saveTrip(); render();
+      toastUndo(`“${name}” eliminata`, () => { currentDay().stops.splice(i, 0, removed); saveTrip(); render(); });
+      break;
+    }
+    case 'export': {
+      const blob = new Blob([JSON.stringify(state.trip, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      Object.assign(document.createElement('a'), { href: url, download: `${state.trip.title.replace(/\W+/g, '-').toLowerCase() || 'viaggio'}.json` }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (state.trip.days.some((d) => d.stops.some((x) => x.booking?.docs?.length))) toast('Esportato. I documenti allegati restano su questo dispositivo.');
+      break;
+    }
+    case 'publish': publish('github'); break;
+    case 'publish-file': publish('file'); break;
+    case 'rotate-link': rotateLink(); break;
+    case 'forget-publish':
+      if (confirm('Dimenticare le impostazioni di pubblicazione e il token su questo browser? Il link già pubblicato continua a funzionare.')) {
+        savePublishSettings(null); setShareStatus(null);
+      }
+      break;
+    case 'shared-retry': state.shared.status = 'loading'; render(); loadShared(); break;
+    case 'reset':
+      if (confirm('Ripristinare il viaggio di esempio? Le tue modifiche andranno perse.')) {
+        localStorage.removeItem(STORE_KEY); state.trip = loadTrip(); state.dayIndex = tripPhase().index; state.editing = false; render(); gcDocs();
+      }
+      break;
+    default: break;
+  }
+});
+
+function toastUndo(msg, undo) {
+  const t = $('.toast');
+  t.innerHTML = `<span>${esc(msg)}</span><button type="button" class="toast-btn">Annulla</button>`;
+  t.classList.add('is-on');
+  $('.toast-btn', t).addEventListener('click', () => { undo(); t.classList.remove('is-on'); }, { once: true });
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('is-on'), 5000);
+}
+
+app.addEventListener('input', (e) => {
+  if (e.target.type === 'file') return;
+  const fs = e.target.closest('.bk-edit');
+  if (fs) {
+    const s = stopAt(Number(fs.dataset.dayi), fs.dataset.id);
+    if (!s?.booking) return;
+    const vals = (n) => [...fs.querySelectorAll(`[name="${n}"]`)].map((x) => x.value);
+    const ks = vals('dk'), vs = vals('dv');
+    Object.assign(s.booking, { type: vals('bkType')[0].trim(), code: vals('bkCode')[0].trim(), details: ks.map((k, i) => [k, vs[i]]) });
+    saveTrip();
+    return;
+  }
+  const form = e.target.closest('.stop-form');
+  if (!form) return;
+  const s = currentDay().stops[findStop(form.dataset.id)];
+  const v = Object.fromEntries(new FormData(form));
+  Object.assign(s, { time: v.time || s.time, kind: v.kind, name: v.name.trim(), address: v.address.trim(), note: v.note.trim() || undefined });
+  if ('mode' in v) s.transfer = v.mode ? { mode: v.mode, minutes: Number(v.minutes) || 0, label: v.line?.trim() || undefined } : undefined;
+  saveTrip();
+});
+
+app.addEventListener('submit', (e) => {
+  const form = e.target.closest('.share-form');
+  if (!form) return;
+  e.preventDefault();
+  const v = Object.fromEntries(new FormData(form));
+  const site = v.site.trim(), repo = v.repo.trim().replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, '');
+  if (!/^https:\/\/[^\s/]+\.[^\s]+/.test(site)) { setShareStatus('error', 'L’indirizzo del sito deve iniziare con https:// (es. https://tuonome.github.io/tripplanner/).'); return; }
+  if (repo && !/^[\w.-]+\/[\w.-]+$/.test(repo)) { setShareStatus('error', 'Il repository va scritto come “utente/nome”, es. tuonome/tripplanner.'); return; }
+  if (v.token.trim() && !repo) { setShareStatus('error', 'Con il token serve anche il repository.'); return; }
+  savePublishSettings({ site: site.endsWith('/') ? site : `${site}/`, repo, branch: v.branch.trim() || 'main', token: v.token.trim() });
+  setShareStatus('ok', v.token.trim() ? 'Impostazioni salvate. Ora puoi pubblicare il link.' : 'Impostazioni salvate. Senza token: scarica il file e caricalo a mano sul sito.');
+});
+
+app.addEventListener('change', async (e) => {
+  if (e.target.dataset.action === 'share-doc') {
+    const sh = (state.trip.share ||= { docs: [] });
+    const set = new Set(sh.docs || []);
+    if (e.target.checked) set.add(e.target.value); else set.delete(e.target.value);
+    sh.docs = [...set];
+    saveTrip({ touch: false });
+    return;
+  }
+  if (e.target.dataset.action === 'attach-doc') {
+    const input = e.target;
+    const s = stopAt(Number(input.dataset.dayi), input.dataset.id);
+    const files = [...input.files];
+    input.value = '';
+    if (!s?.booking || !files.length) return;
+    let added = 0;
+    for (const f of files) {
+      if (!(f.type === 'application/pdf' || f.type.startsWith('image/'))) { toast(`${f.name}: si possono allegare solo PDF e immagini`); continue; }
+      if (f.size > MAX_BYTES) { toast(`${f.name} supera i 15 MB`); continue; }
+      try {
+        (s.booking.docs ||= []).push(await putDoc(f));
+        added++;
+      } catch {
+        toast('Impossibile salvare il documento: spazio del browser esaurito o archivio non disponibile');
+        break;
+      }
+    }
+    if (added) {
+      saveTrip(); render();
+      toast(added === 1 ? 'Documento allegato' : `${added} documenti allegati`);
+      refocus(`.bk-edit[data-id="${s.id}"] .attach`);
+    }
+    return;
+  }
+  if (e.target.dataset.action !== 'import') return;
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const t = JSON.parse(await file.text());
+    if (!Array.isArray(t.days) || !Array.isArray(t.cities)) throw new Error();
+    state.trip = t; saveTrip(); state.dayIndex = tripPhase().index; state.view = 'oggi'; render();
+    toast('Viaggio importato');
+  } catch { toast('File non valido: serve un viaggio esportato da TripPlanner'); }
+});
+
+/* ---------- Start ---------- */
+
+render();
+if (state.view === 'oggi') {
+  const d = currentDay();
+  const next = d && annotate(d).stops.find((s) => s.st === 'next' || s.st === 'now');
+  if (next && tripPhase().phase === 'during') requestAnimationFrame(() => document.getElementById(`stop-${next.id}`)?.scrollIntoView({ block: 'nearest' }));
+}
+
+if (SHARED) loadShared();
+
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

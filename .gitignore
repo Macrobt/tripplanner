@@ -1,0 +1,14 @@
+# Local Impeccable state (paths and caches of this machine)
+.impeccable/hook.cache.json
+.impeccable/config.local.json
+
+# Python / system
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor
+.vscode/
+.idea/

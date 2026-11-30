@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-11-30T10:12:13.638Z",
+        "reason": "model judgment: the pulse comes only from vendor/maplibre/maplibre-gl.css (.maplibregl-user-location-dot, unused GeolocateControl); no pulse animation in the project's code"
+      }
+    ]
+  }
+}

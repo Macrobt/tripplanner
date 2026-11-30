@@ -1,0 +1,497 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-30T00:00:00Z",
+  "title": "Design System: TripPlanner",
+  "extensions": {
+    "colorMeta": {
+      "action-blue": {
+        "role": "primary",
+        "displayName": "Action Blue",
+        "canonical": "#2563EB",
+        "tonalRamp": [
+          "#1E3A8A",
+          "#1E40AF",
+          "#1D4ED8",
+          "#2563EB",
+          "#3B82F6",
+          "#93C5FD",
+          "#DBEAFE",
+          "#EFF4FF"
+        ]
+      },
+      "action-blue-ink": {
+        "role": "primary",
+        "displayName": "Deep Action Blue",
+        "canonical": "#1D4ED8",
+        "tonalRamp": [
+          "#1E3A8A",
+          "#1E40AF",
+          "#1D4ED8",
+          "#2563EB",
+          "#3B82F6",
+          "#93C5FD",
+          "#DBEAFE",
+          "#EFF4FF"
+        ]
+      },
+      "action-blue-wash": {
+        "role": "primary",
+        "displayName": "Blue Wash",
+        "canonical": "#EFF4FF",
+        "tonalRamp": [
+          "#1E3A8A",
+          "#1E40AF",
+          "#1D4ED8",
+          "#2563EB",
+          "#3B82F6",
+          "#93C5FD",
+          "#DBEAFE",
+          "#EFF4FF"
+        ]
+      },
+      "now-green": {
+        "role": "secondary",
+        "displayName": "Now Green",
+        "canonical": "#15803D",
+        "tonalRamp": [
+          "#14532D",
+          "#166534",
+          "#15803D",
+          "#16A34A",
+          "#4ADE80",
+          "#86C9A0",
+          "#DCFCE7",
+          "#ECFDF3"
+        ]
+      },
+      "now-green-wash": {
+        "role": "secondary",
+        "displayName": "Now Green Wash",
+        "canonical": "#ECFDF3",
+        "tonalRamp": [
+          "#14532D",
+          "#166534",
+          "#15803D",
+          "#16A34A",
+          "#4ADE80",
+          "#86C9A0",
+          "#DCFCE7",
+          "#ECFDF3"
+        ]
+      },
+      "now-green-ring": {
+        "role": "secondary",
+        "displayName": "Now Green Ring",
+        "canonical": "#86C9A0",
+        "tonalRamp": [
+          "#14532D",
+          "#166534",
+          "#15803D",
+          "#16A34A",
+          "#4ADE80",
+          "#86C9A0",
+          "#DCFCE7",
+          "#ECFDF3"
+        ]
+      },
+      "alert-red": {
+        "role": "tertiary",
+        "displayName": "Alert Red",
+        "canonical": "#B91C1C",
+        "tonalRamp": [
+          "#7F1D1D",
+          "#991B1B",
+          "#B91C1C",
+          "#DC2626",
+          "#F87171",
+          "#FCA5A5",
+          "#FEE2E2",
+          "#FEF2F2"
+        ]
+      },
+      "alert-red-wash": {
+        "role": "tertiary",
+        "displayName": "Red Wash",
+        "canonical": "#FEF2F2",
+        "tonalRamp": [
+          "#7F1D1D",
+          "#991B1B",
+          "#B91C1C",
+          "#DC2626",
+          "#F87171",
+          "#FCA5A5",
+          "#FEE2E2",
+          "#FEF2F2"
+        ]
+      },
+      "cool-ground": {
+        "role": "neutral",
+        "displayName": "Cool Ground",
+        "canonical": "#F3F4F6",
+        "tonalRamp": [
+          "#111827",
+          "#1F2937",
+          "#374151",
+          "#555E6C",
+          "#9CA3AF",
+          "#D1D5DB",
+          "#E5E7EB",
+          "#F3F4F6"
+        ]
+      },
+      "card-white": {
+        "role": "neutral",
+        "displayName": "Card White",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "#111827",
+          "#1F2937",
+          "#374151",
+          "#555E6C",
+          "#9CA3AF",
+          "#D1D5DB",
+          "#E5E7EB",
+          "#F3F4F6"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#111827",
+        "tonalRamp": [
+          "#111827",
+          "#1F2937",
+          "#374151",
+          "#555E6C",
+          "#9CA3AF",
+          "#D1D5DB",
+          "#E5E7EB",
+          "#F3F4F6"
+        ]
+      },
+      "ink-secondary": {
+        "role": "neutral",
+        "displayName": "Secondary Ink",
+        "canonical": "#374151",
+        "tonalRamp": [
+          "#111827",
+          "#1F2937",
+          "#374151",
+          "#555E6C",
+          "#9CA3AF",
+          "#D1D5DB",
+          "#E5E7EB",
+          "#F3F4F6"
+        ]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "#555E6C",
+        "tonalRamp": [
+          "#111827",
+          "#1F2937",
+          "#374151",
+          "#555E6C",
+          "#9CA3AF",
+          "#D1D5DB",
+          "#E5E7EB",
+          "#F3F4F6"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#E5E7EB",
+        "tonalRamp": [
+          "#111827",
+          "#1F2937",
+          "#374151",
+          "#555E6C",
+          "#9CA3AF",
+          "#D1D5DB",
+          "#E5E7EB",
+          "#F3F4F6"
+        ]
+      },
+      "hairline-strong": {
+        "role": "neutral",
+        "displayName": "Strong Hairline",
+        "canonical": "#D1D5DB",
+        "tonalRamp": [
+          "#111827",
+          "#1F2937",
+          "#374151",
+          "#555E6C",
+          "#9CA3AF",
+          "#D1D5DB",
+          "#E5E7EB",
+          "#F3F4F6"
+        ]
+      },
+      "done-grey": {
+        "role": "neutral",
+        "displayName": "Done Grey",
+        "canonical": "#9CA3AF",
+        "tonalRamp": [
+          "#111827",
+          "#1F2937",
+          "#374151",
+          "#555E6C",
+          "#9CA3AF",
+          "#D1D5DB",
+          "#E5E7EB",
+          "#F3F4F6"
+        ]
+      },
+      "map-ground": {
+        "role": "neutral",
+        "displayName": "Map Ground",
+        "canonical": "#E6E9EE",
+        "tonalRamp": [
+          "#111827",
+          "#1F2937",
+          "#374151",
+          "#555E6C",
+          "#9CA3AF",
+          "#D1D5DB",
+          "#E5E7EB",
+          "#F3F4F6"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Day heading above the stop list."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Stop names, empty-state and booking headings."
+      },
+      "title-small": {
+        "displayName": "Title Small",
+        "purpose": "Trip title on mobile, stop times, buttons, city names."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Base text and all form inputs."
+      },
+      "body-small": {
+        "displayName": "Body Small",
+        "purpose": "Addresses, notes, transfers, booking details."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Booking codes, tabular and one tap from copy."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "State pills, chip weekdays, mobile tab labels."
+      }
+    },
+    "shadows": [
+      {
+        "name": "card",
+        "value": "0 1px 2px rgba(17,24,39,.06), 0 4px 14px rgba(17,24,39,.05)",
+        "purpose": "Cards, floating trip bar, map status chip."
+      },
+      {
+        "name": "tab-bar",
+        "value": "0 -1px 0 #E5E7EB, 0 -6px 18px rgba(17,24,39,.05)",
+        "purpose": "Fixed mobile bottom tab bar."
+      },
+      {
+        "name": "pin",
+        "value": "0 2px 6px rgba(17,24,39,.3)",
+        "purpose": "Numbered map markers."
+      },
+      {
+        "name": "toast",
+        "value": "0 8px 24px rgba(17,24,39,.22)",
+        "purpose": "Dark confirmation toast."
+      },
+      {
+        "name": "ring-selected",
+        "value": "0 0 0 2px #2563EB",
+        "purpose": "Selected stop card, layered over the card shadow."
+      },
+      {
+        "name": "ring-now",
+        "value": "0 0 0 1.5px #86C9A0",
+        "purpose": "Current stop card, layered over the card shadow."
+      },
+      {
+        "name": "focus-halo",
+        "value": "0 0 0 3px #D6E3FF",
+        "purpose": "Focused form input, with a blue border."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "House easing for every transition."
+      },
+      {
+        "name": "duration-control",
+        "value": "180ms",
+        "purpose": "Buttons, chips, icon buttons."
+      },
+      {
+        "name": "duration-card",
+        "value": "250ms",
+        "purpose": "Card rings, caret rotation, toast fade."
+      },
+      {
+        "name": "duration-toast-slide",
+        "value": "350ms",
+        "purpose": "Toast rising 12px into place."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "0s",
+        "purpose": "All transitions disabled under prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "desktop",
+        "value": "960px"
+      }
+    ],
+    "map": {
+      "basemap": "MapLibre GL + OpenFreeMap liberty (vector, no API key), recoloured in js/mapstyle.js: land #F8F9FA, residential #F4F5F7, buildings #ECEDF0/#E0E2E6, roads #FFFFFF casing #D9DCE1, arterial casing #CBCFD5, motorway #FFE08A casing #E8B640, water #AAD5F7, parks #CBEAD1, wood #C1E3C8, labels #5F6368/#3C4043 halo #FFFFFF; labels name:it > name:latin, otherwise omitted",
+      "leg": "5px #2563EB over 9px #FFFFFF casing, round caps; done legs #9CA3AF",
+      "pin": "30px circle, 2.5px white border; blue default, green scale 1.12 now, grey done, ink scale 1.25 selected",
+      "offline": "SVG diagram of the stops on a 24px #E2E5EA grid over #F7F8FA"
+    },
+    "icons": {
+      "grid": "24px",
+      "stroke": 1.75,
+      "caps": "round",
+      "joins": "round",
+      "sizes": {
+        "default": "20px",
+        "inline": "18px",
+        "tabMobile": "22px"
+      }
+    }
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Main action: save, add, open.",
+      "html": "<button class=\"ds-btn-primary\">Salva tappa</button>",
+      "css": ":root{--bg:#F3F4F6;--surface:#FFFFFF;--ink:#111827;--ink-2:#374151;--ink-3:#555E6C;--line:#E5E7EB;--line-2:#D1D5DB;--blue:#2563EB;--blue-ink:#1D4ED8;--blue-weak:#EFF4FF;--green:#15803D;--green-weak:#ECFDF3;--radius:14px;--radius-s:10px;--shadow:0 1px 2px rgba(17,24,39,.06),0 4px 14px rgba(17,24,39,.05);--ease:cubic-bezier(.16,1,.3,1);--font:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;} .ds-btn-primary{font-family:var(--font);display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border:0;border-radius:var(--radius-s);background:var(--blue);color:#fff;font-weight:600;font-size:15px;cursor:pointer;transition:background-color .18s var(--ease),transform .18s var(--ease);} .ds-btn-primary:hover{background:var(--blue-ink);} .ds-btn-primary:active{transform:scale(.98);} .ds-btn-primary:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Secondary action on a blue wash.",
+      "html": "<button class=\"ds-btn-ghost\">Annulla</button>",
+      "css": ":root{--bg:#F3F4F6;--surface:#FFFFFF;--ink:#111827;--ink-2:#374151;--ink-3:#555E6C;--line:#E5E7EB;--line-2:#D1D5DB;--blue:#2563EB;--blue-ink:#1D4ED8;--blue-weak:#EFF4FF;--green:#15803D;--green-weak:#ECFDF3;--radius:14px;--radius-s:10px;--shadow:0 1px 2px rgba(17,24,39,.06),0 4px 14px rgba(17,24,39,.05);--ease:cubic-bezier(.16,1,.3,1);--font:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;} .ds-btn-ghost{font-family:var(--font);display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:0;border-radius:var(--radius-s);background:var(--blue-weak);color:var(--blue-ink);font-weight:600;font-size:15px;cursor:pointer;transition:background-color .18s var(--ease),transform .18s var(--ease);} .ds-btn-ghost:hover{background:#E1EAFF;} .ds-btn-ghost:active{transform:scale(.98);} .ds-btn-ghost:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Destructive action, red on red wash.",
+      "html": "<button class=\"ds-btn-danger\">Elimina</button>",
+      "css": ":root{--bg:#F3F4F6;--surface:#FFFFFF;--ink:#111827;--ink-2:#374151;--ink-3:#555E6C;--line:#E5E7EB;--line-2:#D1D5DB;--blue:#2563EB;--blue-ink:#1D4ED8;--blue-weak:#EFF4FF;--green:#15803D;--green-weak:#ECFDF3;--radius:14px;--radius-s:10px;--shadow:0 1px 2px rgba(17,24,39,.06),0 4px 14px rgba(17,24,39,.05);--ease:cubic-bezier(.16,1,.3,1);--font:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;} .ds-btn-danger{font-family:var(--font);display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:0;border-radius:var(--radius-s);background:#FEF2F2;color:#B91C1C;font-weight:600;font-size:15px;cursor:pointer;transition:background-color .18s var(--ease);} .ds-btn-danger:hover{background:#FDE3E3;} .ds-btn-danger:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}"
+    },
+    {
+      "name": "Day Chips",
+      "kind": "chip",
+      "refersTo": "day-chip",
+      "description": "Day picker tiles: default, today (blue ring), selected (blue fill).",
+      "html": "<div class=\"ds-chips\"><button class=\"ds-chip\"><span class=\"ds-wd\">lun</span><span class=\"ds-n\">12</span></button><button class=\"ds-chip ds-today\"><span class=\"ds-wd\">mar</span><span class=\"ds-n\">13</span></button><button class=\"ds-chip ds-on\"><span class=\"ds-wd\">mer</span><span class=\"ds-n\">14</span></button></div>",
+      "css": ":root{--bg:#F3F4F6;--surface:#FFFFFF;--ink:#111827;--ink-2:#374151;--ink-3:#555E6C;--line:#E5E7EB;--line-2:#D1D5DB;--blue:#2563EB;--blue-ink:#1D4ED8;--blue-weak:#EFF4FF;--green:#15803D;--green-weak:#ECFDF3;--radius:14px;--radius-s:10px;--shadow:0 1px 2px rgba(17,24,39,.06),0 4px 14px rgba(17,24,39,.05);--ease:cubic-bezier(.16,1,.3,1);--font:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;} .ds-chips{display:flex;gap:6px;background:var(--bg);padding:12px;} .ds-chip{font-family:var(--font);display:flex;flex-direction:column;align-items:center;justify-content:center;width:48px;height:56px;border:0;border-radius:var(--radius-s);background:#fff;color:var(--ink);box-shadow:0 0 0 1px var(--line);cursor:pointer;transition:box-shadow .18s var(--ease),background-color .18s var(--ease);} .ds-chip:hover{box-shadow:0 0 0 1px var(--line-2);} .ds-chip:focus-visible{outline:2px solid var(--blue);outline-offset:2px;} .ds-wd{font-size:12px;color:var(--ink-3);line-height:1.1;} .ds-n{font-size:18px;font-weight:650;line-height:1.15;font-variant-numeric:tabular-nums;} .ds-today{box-shadow:0 0 0 1.5px var(--blue);} .ds-today .ds-wd{color:var(--blue-ink);font-weight:650;} .ds-on{background:var(--blue);color:#fff;box-shadow:none;} .ds-on .ds-wd{color:#fff;font-weight:550;}"
+    },
+    {
+      "name": "Stop Card",
+      "kind": "card",
+      "refersTo": "stop-card",
+      "description": "Numbered stop with time, state pill, name, address and booking strip; the 'now' variant.",
+      "html": "<div class=\"ds-stop ds-now\" tabindex=\"0\"><span class=\"ds-num\">2</span><div><p class=\"ds-time\"><time>10:30</time><span class=\"ds-pill-now\">Adesso</span></p><p class=\"ds-name\">Museo</p><p class=\"ds-addr\">Via di esempio 23</p><div class=\"ds-bk\"><span>Biglietto</span><span class=\"ds-code\">AB12CD</span></div></div></div>",
+      "css": ":root{--bg:#F3F4F6;--surface:#FFFFFF;--ink:#111827;--ink-2:#374151;--ink-3:#555E6C;--line:#E5E7EB;--line-2:#D1D5DB;--blue:#2563EB;--blue-ink:#1D4ED8;--blue-weak:#EFF4FF;--green:#15803D;--green-weak:#ECFDF3;--radius:14px;--radius-s:10px;--shadow:0 1px 2px rgba(17,24,39,.06),0 4px 14px rgba(17,24,39,.05);--ease:cubic-bezier(.16,1,.3,1);--font:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;} .ds-stop{font-family:var(--font);display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;max-width:420px;background:#fff;border-radius:var(--radius);padding:14px 14px 12px;color:var(--ink);box-shadow:var(--shadow);transition:box-shadow .25s var(--ease);} .ds-stop.ds-now{box-shadow:0 0 0 1.5px #86C9A0,var(--shadow);} .ds-stop:hover{box-shadow:0 0 0 1px var(--line-2),var(--shadow);} .ds-stop:focus-visible{outline:none;box-shadow:0 0 0 2px var(--blue),var(--shadow);} .ds-num{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--blue);color:#fff;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;} .ds-now .ds-num{background:var(--green);} .ds-time{display:flex;align-items:center;gap:8px;min-height:28px;margin:0;} .ds-time time{font-weight:650;font-size:15px;font-variant-numeric:tabular-nums;} .ds-pill-now{font-size:12px;font-weight:650;padding:2px 8px;border-radius:999px;background:var(--green-weak);color:var(--green);} .ds-name{font-size:18px;line-height:1.25;font-weight:650;margin:2px 0 0;} .ds-addr{font-size:14px;color:var(--ink-3);margin:6px 0 0;} .ds-bk{display:flex;align-items:center;gap:8px;margin-top:12px;min-height:44px;padding:0 12px;border-radius:var(--radius-s);background:var(--bg);font-size:14px;color:var(--ink-2);} .ds-code{font-size:16px;font-weight:700;letter-spacing:.03em;color:var(--ink);font-variant-numeric:tabular-nums;}"
+    },
+    {
+      "name": "State Pills",
+      "kind": "chip",
+      "refersTo": "pill-next",
+      "description": "Time-state labels: Prossima (blue) and Adesso (green).",
+      "html": "<span class=\"ds-p ds-p-next\">Prossima</span> <span class=\"ds-p ds-p-now\">Adesso</span>",
+      "css": ":root{--bg:#F3F4F6;--surface:#FFFFFF;--ink:#111827;--ink-2:#374151;--ink-3:#555E6C;--line:#E5E7EB;--line-2:#D1D5DB;--blue:#2563EB;--blue-ink:#1D4ED8;--blue-weak:#EFF4FF;--green:#15803D;--green-weak:#ECFDF3;--radius:14px;--radius-s:10px;--shadow:0 1px 2px rgba(17,24,39,.06),0 4px 14px rgba(17,24,39,.05);--ease:cubic-bezier(.16,1,.3,1);--font:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;} .ds-p{font-family:var(--font);font-size:12px;font-weight:650;padding:2px 8px;border-radius:999px;} .ds-p-next{background:var(--blue-weak);color:var(--blue-ink);} .ds-p-now{background:var(--green-weak);color:var(--green);}"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Labelled input used in stop editing.",
+      "html": "<label class=\"ds-field\"><span>Nome della tappa</span><input placeholder=\"Nome\"></label>",
+      "css": ":root{--bg:#F3F4F6;--surface:#FFFFFF;--ink:#111827;--ink-2:#374151;--ink-3:#555E6C;--line:#E5E7EB;--line-2:#D1D5DB;--blue:#2563EB;--blue-ink:#1D4ED8;--blue-weak:#EFF4FF;--green:#15803D;--green-weak:#ECFDF3;--radius:14px;--radius-s:10px;--shadow:0 1px 2px rgba(17,24,39,.06),0 4px 14px rgba(17,24,39,.05);--ease:cubic-bezier(.16,1,.3,1);--font:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;} .ds-field{font-family:var(--font);display:grid;gap:4px;max-width:320px;} .ds-field span{font-size:13px;font-weight:550;color:var(--ink-2);} .ds-field input{font:inherit;font-size:16px;min-height:44px;padding:9px 12px;border-radius:var(--radius-s);border:1px solid var(--line-2);background:#fff;color:var(--ink);transition:border-color .15s,box-shadow .15s;} .ds-field input::placeholder{color:#8A929E;} .ds-field input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px #D6E3FF;}"
+    },
+    {
+      "name": "Tab Bar",
+      "kind": "nav",
+      "refersTo": "tab-bar",
+      "description": "Mobile bottom tab bar; active tab in deep blue. Becomes a top underline row at 960px.",
+      "html": "<nav class=\"ds-tabs\"><a class=\"ds-tab\" aria-current=\"page\" href=\"#\"><svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"5\" width=\"16\" height=\"15\" rx=\"2\"/><path d=\"M4 10h16M8 3v4M16 3v4\"/></svg>Itinerario</a><a class=\"ds-tab\" href=\"#\"><svg viewBox=\"0 0 24 24\"><path d=\"M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0113 0c0 5.4-6.5 11-6.5 11z\"/><circle cx=\"12\" cy=\"10\" r=\"2.3\"/></svg>Mappa</a><a class=\"ds-tab\" href=\"#\"><svg viewBox=\"0 0 24 24\"><path d=\"M4 8a2 2 0 012-2h12a2 2 0 012 2v2a2 2 0 000 4v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2a2 2 0 000-4z\"/></svg>Prenotazioni</a><a class=\"ds-tab\" href=\"#\"><svg viewBox=\"0 0 24 24\"><path d=\"M5 12h.01M12 12h.01M19 12h.01\"/></svg>Altro</a></nav>",
+      "css": ":root{--bg:#F3F4F6;--surface:#FFFFFF;--ink:#111827;--ink-2:#374151;--ink-3:#555E6C;--line:#E5E7EB;--line-2:#D1D5DB;--blue:#2563EB;--blue-ink:#1D4ED8;--blue-weak:#EFF4FF;--green:#15803D;--green-weak:#ECFDF3;--radius:14px;--radius-s:10px;--shadow:0 1px 2px rgba(17,24,39,.06),0 4px 14px rgba(17,24,39,.05);--ease:cubic-bezier(.16,1,.3,1);--font:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;} .ds-tabs{font-family:var(--font);display:grid;grid-template-columns:repeat(4,1fr);height:64px;max-width:420px;background:rgba(255,255,255,.96);box-shadow:0 -1px 0 var(--line),0 -6px 18px rgba(17,24,39,.05);} .ds-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;font-weight:600;color:var(--ink-3);text-decoration:none;} .ds-tab svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;} .ds-tab:hover{color:var(--ink-2);} .ds-tab:focus-visible{outline:2px solid var(--blue);outline-offset:-4px;border-radius:6px;} .ds-tab[aria-current=page]{color:var(--blue-ink);}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Day in Your Pocket",
+    "overview": "TripPlanner is a category-standard travel app played straight: the map of the day on top, a numbered list of stops underneath, a tab bar at the bottom. It looks like the apps travellers already trust (Wanderlog, TripIt, Google Maps, Airbnb) because that is the brand commitment: established conventions, executed carefully, no forced quirks. Its distinction comes from care, not novelty. Times line up in tabular figures, the booking code is one tap from the clipboard, and the next stop is visibly the next stop.\n\nThe ground is cool light grey; content sits on white cards with soft, low shadows; ink is near-black. A single action blue carries every number, selection and action, so a glance at any screen finds the blue first. Time state is the only other colour: green means \"you are here now\", grey means \"done\". Density is that of a phone app consulted on the move: generous 44px targets, compact type, one column of cards. On desktop the same list becomes a 460px column next to a sticky full-height map.\n\nThe interface speaks Italian throughout (Itinerario, Mappa, Prenotazioni, Altro; Adesso, Prossima).",
+    "keyCharacteristics": [
+      "Map above, numbered stop cards below, tab bar at the bottom (top tab row on desktop).",
+      "One action blue for numbers, selections, routes and actions; green only for \"now\"; grey only for \"done\".",
+      "White cards (14px) on a cool grey ground, lifted by a two-layer soft shadow.",
+      "System UI face; tabular numerals for every time, day number and booking code.",
+      "Authored line icons on a 24px grid, stroke 1.75, round caps and joins."
+    ],
+    "rules": [
+      {
+        "name": "The One Blue Rule",
+        "body": "Every number, selection, route and action is Action Blue; nothing decorative is. If something is blue, it is either tappable, selected, or a step of the route.",
+        "section": "colors"
+      },
+      {
+        "name": "The Time Colours Rule",
+        "body": "Green means \"now\" and grey means \"done\"; neither is used for anything else. \"Next\" stays blue (a blue-wash pill), not a new colour.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Rule",
+        "body": "Times, day numbers, stop numbers and booking codes always set `font-variant-numeric: tabular-nums`, so columns of times align and codes read character by character.",
+        "section": "typography"
+      },
+      {
+        "name": "The Ring, Not Lift, Rule",
+        "body": "State changes (selected, now, today, hover on desktop) add a ring around the card; they never raise the shadow.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** keep Action Blue (#2563EB) as the only accent for numbers, selections, routes and actions.",
+      "**Do** use green only for the stop happening now and grey only for what is done.",
+      "**Do** set every time, day number, stop number and booking code in tabular numerals.",
+      "**Do** keep cards at 14px and controls at 10px, with the two-layer soft Card shadow.",
+      "**Do** show state with rings (2px blue selected, 1.5px green now), not deeper shadows.",
+      "**Do** keep touch targets at 44px minimum and form inputs at 16px text.",
+      "**Do** draw new icons on the 24px grid at stroke 1.75 with round caps, matching the set.",
+      "**Do** write every interface string in Italian."
+    ],
+    "donts": [
+      "**Don't** open with a hero destination photo; the day's map and stops are the first thing on screen.",
+      "**Don't** let the map eat the list on phone: it is a 248px band above the stops (full height only in the Mappa tab).",
+      "**Don't** introduce a second accent colour or a display typeface; hierarchy comes from size and weight in the system face.",
+      "**Don't** set blue text in the base Action Blue on light grounds; use Deep Action Blue (#1D4ED8).",
+      "**Don't** mix icon sets or stroke weights."
+    ]
+  }
+}
