@@ -4,6 +4,7 @@
 //  - overview: the whole trip, legs colored by stage and progressive numbers.
 import { icon } from './icons.js';
 import { loadMapStyle } from './mapstyle.js';
+import { routeFor, requestRoutes, onRoutes } from './routes.js';
 const BLUE = '#2563EB', GREY = '#9CA3AF';
 // Side panel layout (desktop and landscape phone): the same query as the CSS.
 export const WIDE_QUERY = '(min-width: 960px), (orientation: landscape) and (min-width: 640px) and (max-height: 600px)';
@@ -153,6 +154,17 @@ export function createDayMap(root, { onSelect } = {}) {
     });
   }
 
+  // Legs: along the road when the route is already computed, otherwise in a straight line.
+  function drawRoutes() {
+    const src = map?.getSource('route');
+    if (!src) return;
+    src.setData({ type: 'FeatureCollection', features: currentLegs().map(({ a, b, color, dash }) => ({
+      type: 'Feature', properties: { color, dash: !!dash },
+      geometry: { type: 'LineString', coordinates: routeFor(a, b) || [[a.lng, a.lat], [b.lng, b.lat]] },
+    })) });
+  }
+  onRoutes(() => { if (map && canUseLive()) drawRoutes(); });
+
   function fitTo(pts, animate = false) {
     if (!map || !pts.length) return;
     const opts = { padding: { top: topPad(), bottom: 40, left: 48, right: 60 }, maxZoom: overview() ? 14 : 16, duration: animate && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 600 : 0 };
@@ -169,9 +181,8 @@ export function createDayMap(root, { onSelect } = {}) {
     if (!m || !canUseLive()) return;
     m.resize();
     markers.forEach((mk) => mk.remove()); markers.clear();
-    m.getSource('route').setData({ type: 'FeatureCollection', features: currentLegs().map(({ a, b, color, dash }) => ({
-      type: 'Feature', properties: { color, dash: !!dash }, geometry: { type: 'LineString', coordinates: [[a.lng, a.lat], [b.lng, b.lat]] },
-    })) });
+    drawRoutes();
+    requestRoutes(currentLegs()); // the missing roads arrive progressively
     if (!points.length) {
       m.jumpTo({ center: fallback ? [fallback[1], fallback[0]] : [135.76, 35.0], zoom: fallback ? 12 : 4 });
       return;

@@ -12,7 +12,7 @@ import {
   publishToGitHub, unpublishFromGitHub, MAX_BUNDLE_BYTES, SHARE_DIR,
 } from './share.js';
 
-const APP_VERSION = '2026.11.30-14'; // update on every release: it is shown in Altro
+const APP_VERSION = '2026.11.30-15'; // update on every release: it is shown in Altro
 const STORE_KEY = 'tripplanner.trip.v1';
 const params = new URLSearchParams(location.search);
 // Companion link: ?v=<id>#k=<key>. The trip arrives encrypted from shared/<id>.json.
@@ -198,7 +198,7 @@ function overviewModel() {
       const ids = [];
       t.days[di].stops.forEach((s) => {
         if (typeof s.lat !== 'number' || typeof s.lng !== 'number') return;
-        const pt = { id: s.id, name: s.name || 'Tappa senza nome', lat: s.lat, lng: s.lng, n: points.length + 1, color: st.color, ink: inkFor(st.color), alt: st.alt, day: di };
+        const pt = { id: s.id, name: s.name || 'Tappa senza nome', lat: s.lat, lng: s.lng, transfer: s.transfer, n: points.length + 1, color: st.color, ink: inkFor(st.color), alt: st.alt, day: di };
         points.push(pt); ids.push(s.id); st.ids.push(s.id);
       });
       byDay.set(di, ids);
