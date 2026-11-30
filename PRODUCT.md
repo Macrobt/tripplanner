@@ -39,6 +39,7 @@ Unlike Google Maps (places with no schedule), a spreadsheet (unreadable on a pho
 - Must work **offline** for viewing on mobile.
 - Interface in **Italian** only.
 - Read-only link (decided 2026-11-30): the app is hosted on GitHub Pages; the trip is published encrypted (AES-GCM 256, in the browser) as `shared/<id>.json`, with the key only in the link fragment (`#k=`). The organizer publishes from the app via the GitHub API (fine-grained token on the repository) or by uploading the file by hand; they choose which documents to include. The link stays stable across updates and can be renewed. The companions see the latest version when online and the saved copy offline. Guide: PUBBLICARE.md.
+- Accommodation (2026-11-30): the organizer looks up and enters the accommodation themselves: link to the listing (Booking, Airbnb…), notes, details and position on the map (Google Maps link/coordinates, address search, tap on the map). The address search sends only the typed address to OpenStreetMap (Nominatim), and only on request.
 - Open decisions:
   - where the organizer's data is stored beyond the browser (today: localStorage + IndexedDB, backup through JSON export).
 - Booking documents (decided 2026-11-30): PDFs and images are stored in full on the organizer's device (IndexedDB) and can be opened offline. They are not included in the JSON export; they reach the companions only if the organizer selects them when publishing the link.

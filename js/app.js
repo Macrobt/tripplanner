@@ -4,7 +4,7 @@ import {
   todayIn, nowMinutesIn, toMinutes, duration, utcOffsetLabel, tzCity,
   longDate, shortWeekday, dayNumber, dayMonth, daysBetween,
 } from './time.js';
-import { createDayMap } from './map.js';
+import { createDayMap, WIDE_QUERY } from './map.js';
 import { putDoc, getDoc, deleteDocs, allDocIds, formatSize, MAX_BYTES, ACCEPT } from './docs.js';
 import {
   sharedFromLocation, fetchShared, decryptBundle, docFromBundle, buildBundle, encryptBundle,
@@ -12,7 +12,7 @@ import {
   publishToGitHub, unpublishFromGitHub, MAX_BUNDLE_BYTES, SHARE_DIR,
 } from './share.js';
 
-const APP_VERSION = '2026.11.30-11'; // update on every release: it is shown in Altro
+const APP_VERSION = '2026.11.30-13'; // update on every release: it is shown in Altro
 const STORE_KEY = 'tripplanner.trip.v1';
 const params = new URLSearchParams(location.search);
 // Companion link: ?v=<id>#k=<key>. The trip arrives encrypted from shared/<id>.json.
@@ -84,6 +84,7 @@ const state = {
   shared: SHARED ? { status: 'loading', publishedAt: loadSharedCache()?.publishedAt || null } : null,
   // Organizer: outcome of the last publish { kind: 'busy' | 'ok' | 'error', msg }
   shareStatus: null,
+  picking: null, // id of the stop being placed on the map
   ovFocus: null, // overview: 'stage:N' or 'day:N' framed on the map
 };
 state.dayIndex = tripPhase().index;
@@ -104,7 +105,7 @@ const DEFAULT_BK_TYPE = { hotel: 'Hotel', flight: 'Volo', train: 'Treno', food: 
 
 const app = $('#app');
 app.innerHTML = `
-  <section class="map-area" aria-label="Mappa"><div id="map"></div><button type="button" class="map-expand" data-action="map-expand"></button></section>
+  <section class="map-area" aria-label="Mappa"><div id="map"></div><button type="button" class="map-expand" data-action="map-expand"></button><div class="pick-banner" role="status" hidden></div></section>
   <aside class="sidebar">
     <div class="trip-bar"></div>
     <nav class="tabbar" aria-label="Sezioni">
@@ -117,6 +118,8 @@ app.innerHTML = `
     </section>
   </aside>
   <div class="toast" role="status" aria-live="polite"></div>
+  <input type="file" id="import-input" accept=".json,application/json" hidden>
+  <div class="drop-overlay" hidden><p>Rilascia il file per importare il viaggio</p></div>
   <datalist id="bk-types">${BK_TYPES.map((t) => `<option value="${t}">`).join('')}</datalist>
   <datalist id="bk-keys">${BK_KEYS.map((t) => `<option value="${t}">`).join('')}</datalist>`;
 
@@ -132,6 +135,10 @@ function render() {
   renderDayPicker();
   renderView();
   document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-current', t.dataset.view === state.view || (state.view === 'mappa' && t.dataset.view === 'oggi') ? 'page' : 'false'));
+  const pb = $('.pick-banner');
+  const pickStop = state.picking && state.trip.days[state.dayIndex]?.stops.find((x) => x.id === state.picking);
+  pb.hidden = !pickStop;
+  pb.innerHTML = pickStop ? `${icon('place')}<span>Tocca la mappa dove si trova “${esc(pickStop.name || 'la tappa')}”</span><button type="button" class="link-btn" data-action="pick-cancel">Annulla</button>` : '';
   const ex = $('.map-expand');
   const big = state.view === 'mappa';
   ex.innerHTML = icon(big ? 'shrink' : 'expand');
@@ -436,9 +443,44 @@ function stopCard(s, city) {
         ${arrive}
         ${s.note ? `<p class="stop-note">${icon('note')}<span>${esc(s.note)}</span></p>` : ''}
         ${booking}
+        ${s.kind === 'hotel' && !s.booking && !READ_ONLY ? `<button type="button" class="btn btn-ghost btn-s add-lodging" data-action="edit-stop" data-id="${s.id}">${icon('hotel')}<span>Aggiungi alloggio</span></button>` : ''}
         <a class="maps-link" href="${mapsHref(s)}" target="_blank" rel="noopener">${icon('maps')}<span>Apri in Maps</span></a>
       </div>
     </li>`;
+}
+
+/* Link to the listing: readable label for the known sites. */
+const safeUrl = (u) => (/^https?:\/\/\S+$/i.test(String(u || '').trim()) ? String(u).trim() : '');
+function linkLabel(url) {
+  try {
+    const h = new URL(url).hostname.replace(/^www\./, '');
+    if (/(^|\.)booking\./.test(h)) return 'Apri su Booking.com';
+    if (/(^|\.)airbnb\./.test(h)) return 'Apri su Airbnb';
+    if (/(^|\.)(vrbo|homeaway)\./.test(h)) return 'Apri su Vrbo';
+    if (/(^|\.)hostelworld\./.test(h)) return 'Apri su Hostelworld';
+    if (/(^|\.)(expedia|hotels)\./.test(h)) return 'Apri su Expedia';
+    return `Apri su ${h}`;
+  } catch { return 'Apri il link'; }
+}
+
+/* Position from a Google Maps link or from "lat, lng" coordinates. */
+function parsePosition(text) {
+  let t = String(text || '').trim();
+  try { t = decodeURIComponent(t); } catch { /* keep the text as it is */ }
+  const pats = [
+    /!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/,                         // exact place in Google links
+    /[?&](?:q|query|ll|destination|center)=(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/,
+    /@(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/,                         // map view
+    /^(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)$/,      // plain coordinates
+  ];
+  for (const p of pats) {
+    const m = t.match(p);
+    if (m) {
+      const lat = Number(m[1]), lng = Number(m[2]);
+      if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng };
+    }
+  }
+  return null;
 }
 
 function bookingBlock(s, open) {
@@ -455,6 +497,7 @@ function bookingBlock(s, open) {
         ${b.code ? `<button type="button" class="icon-btn" data-action="copy" data-code="${esc(b.code)}" aria-label="Copia il codice ${esc(b.code)}">${icon('copy')}</button>` : ''}
       </div>
       ${more ? `<div class="booking-more" id="bk-${s.id}" ${open ? '' : 'hidden'}>${more}</div>` : ''}
+      ${safeUrl(b.link) ? `<a class="booking-open" href="${esc(safeUrl(b.link))}" target="_blank" rel="noopener">${icon('maps')}<span>${esc(linkLabel(b.link))}</span></a>` : ''}
     </div>`;
 }
 
@@ -473,6 +516,7 @@ function bookingEditor(s, dayi) {
         <label class="field"><span>Tipo</span><input name="bkType" value="${esc(b.type)}" list="bk-types" placeholder="Hotel, Volo…" autocomplete="off"></label>
         <label class="field"><span>Codice</span><input name="bkCode" class="code-input" value="${esc(b.code)}" placeholder="es. 4821-KY" autocomplete="off" spellcheck="false" autocapitalize="characters"></label>
       </div>
+      <label class="field"><span>Link all’annuncio o alla prenotazione</span><input name="bkLink" type="url" inputmode="url" value="${esc(b.link || '')}" placeholder="https://www.booking.com/… o https://www.airbnb.it/…" autocomplete="off" spellcheck="false"></label>
       <div class="bk-sec">
         <p class="bk-sec-head">Dettagli</p>
         ${rows.length ? `<div class="detail-rows">${rows.map(([k, v], i) => `
@@ -500,6 +544,24 @@ function transferRow(t) {
     ${icon(t.mode)}<span>${esc(t.label || MODE_LABEL[t.mode] || '')} · ${esc(duration(t.minutes))}</span></li>`;
 }
 
+function positionEditor(s) {
+  const has = typeof s.lat === 'number' && typeof s.lng === 'number';
+  const picking = state.picking === s.id;
+  return `
+    <fieldset class="pos-edit" data-id="${s.id}">
+      <legend>Posizione sulla mappa</legend>
+      <p class="pos-status${has ? ' is-set' : ''}">${has
+        ? `${icon('check')}<span>Sulla mappa · <span class="num">${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}</span></span>`
+        : `${icon('place')}<span>Non ancora sulla mappa</span>`}</p>
+      <label class="field"><span>Link di Google Maps o coordinate</span><input name="pos" placeholder="https://maps.google.com/… oppure 38.7139, -9.1394" autocomplete="off" spellcheck="false" inputmode="url"></label>
+      <div class="btn-row">
+        <button type="button" class="btn btn-ghost btn-s" data-action="geocode" data-id="${s.id}">${icon('place')}<span>Trova dall’indirizzo</span></button>
+        <button type="button" class="btn btn-ghost btn-s" data-action="pick-map" data-id="${s.id}" aria-pressed="${picking}">${icon('map')}<span>${picking ? 'Tocca la mappa…' : 'Scegli sulla mappa'}</span></button>
+        ${has ? `<button type="button" class="link-btn link-danger" data-action="clear-pos" data-id="${s.id}">Togli dalla mappa</button>` : ''}
+      </div>
+    </fieldset>`;
+}
+
 function stopEditor(s, i, total) {
   const kinds = Object.entries(KIND_LABEL).map(([k, l]) => `<option value="${k}"${s.kind === k ? ' selected' : ''}>${l}</option>`).join('');
   const modes = `<option value="">Nessuno</option>` + Object.entries(MODE_LABEL).map(([k, l]) => `<option value="${k}"${s.transfer?.mode === k ? ' selected' : ''}>${l}</option>`).join('');
@@ -514,6 +576,7 @@ function stopEditor(s, i, total) {
         </div>
         ${f('name', 'Nome', s.name, 'required autocomplete="off"')}
         ${f('address', 'Indirizzo', s.address, 'autocomplete="off"')}
+        ${positionEditor(s)}
         <label class="field"><span>Note</span><textarea name="note" rows="2">${esc(s.note || '')}</textarea></label>
         ${bookingEditor(s, state.dayIndex)}
         ${i < total - 1 ? `<fieldset><legend>Spostamento verso la tappa ${s.n + 1}</legend>
@@ -559,7 +622,7 @@ function viewBookings() {
           ${s.booking.code ? `<button type="button" class="code-btn" data-action="copy" data-code="${esc(s.booking.code)}" aria-label="Copia il codice ${esc(s.booking.code)}"><code class="code">${esc(s.booking.code)}</code>${icon('copy')}</button>` : ''}
         </div>
         ${detailsList(s.booking) || (s.booking.docs || []).length ? `<div class="bk-more">${detailsList(s.booking)}${docsList(s.booking)}</div>` : ''}
-        <div class="bk-foot"><button type="button" class="link-btn" data-action="goto-stop" data-day="${i}" data-id="${s.id}">Vai al giorno ${icon('chevron')}</button></div>
+        <div class="bk-foot">${safeUrl(s.booking.link) ? `<a class="link-btn" href="${esc(safeUrl(s.booking.link))}" target="_blank" rel="noopener">${esc(linkLabel(s.booking.link))} ${icon('maps')}</a>` : ''}<button type="button" class="link-btn" data-action="goto-stop" data-day="${i}" data-id="${s.id}">Vai al giorno ${icon('chevron')}</button></div>
       </li>`).join('')}</ul>`;
 }
 
@@ -589,7 +652,7 @@ function viewMore() {
       <h2>Dati del viaggio</h2>
       <div class="btn-row">
         <button type="button" class="btn btn-ghost" data-action="export">${icon('download')}<span>Esporta file</span></button>
-        <label class="btn btn-ghost">${icon('upload')}<span>Importa file</span><input type="file" accept="application/json,.json" data-action="import" hidden></label>
+        <button type="button" class="btn btn-ghost" data-action="import-open">${icon('upload')}<span>Importa file</span></button>
         ${t.edited ? `<button type="button" class="btn btn-danger" data-action="reset">${icon('trash')}<span>Ripristina esempio</span></button>` : ''}
       </div>
     </section>`}`;
@@ -766,6 +829,27 @@ async function rotateLink() {
   }
 }
 
+/* Search by address with OpenStreetMap (Nominatim): only on request, one search per tap. */
+async function geocodeStop(id, btn) {
+  const s = currentDay().stops.find((x) => x.id === id);
+  if (!s) return;
+  const q = (s.address || '').trim();
+  if (!q) { toast('Scrivi prima l’indirizzo, poi premi “Trova dall’indirizzo”'); return; }
+  if (!navigator.onLine) { toast('Per cercare l’indirizzo serve la rete'); return; }
+  btn.disabled = true;
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=it&q=${encodeURIComponent(q)}`, { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error();
+    const [hit] = await res.json();
+    if (!hit) { toast('Indirizzo non trovato: prova a scriverlo in modo più completo, o scegli sulla mappa'); return; }
+    s.lat = Number(Number(hit.lat).toFixed(6)); s.lng = Number(Number(hit.lon).toFixed(6));
+    saveTrip(); render();
+    toast(`Trovato: ${String(hit.display_name).split(',').slice(0, 3).join(',')}`);
+  } catch {
+    toast('Ricerca non riuscita: riprova tra poco, o scegli sulla mappa');
+  } finally { btn.disabled = false; }
+}
+
 /* ---------- Interaction ---------- */
 
 function selectStop(id) {
@@ -849,7 +933,7 @@ app.addEventListener('click', (e) => {
   switch (a) {
     case 'go-today': state.dayIndex = tripPhase().index; state.activeStop = null; render(); break;
     case 'edit-start': state.editing = true; if (state.view !== 'prenotazioni') state.view = 'oggi'; render(); break;
-    case 'edit-done': cleanupBookings(); state.editing = false; render(); toast('Modifiche salvate'); gcDocs(); break;
+    case 'edit-done': if (state.picking) { dayMap.cancelPick(); state.picking = null; } cleanupBookings(); state.editing = false; render(); toast('Modifiche salvate'); gcDocs(); break;
     case 'add-booking': {
       const s = stopAt(Number(b.dataset.dayi), id);
       if (!s) return;
@@ -932,6 +1016,40 @@ app.addEventListener('click', (e) => {
       if (state.trip.days.some((d) => d.stops.some((x) => x.booking?.docs?.length))) toast('Esportato. I documenti allegati restano su questo dispositivo.');
       break;
     }
+    case 'edit-stop': {
+      state.editing = true; state.view = 'oggi'; render();
+      requestAnimationFrame(() => {
+        const form = document.querySelector(`.stop-form[data-id="${id}"]`);
+        form?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        (form?.querySelector('[data-action="add-booking"]') || form?.querySelector('input[name="bkLink"]'))?.focus({ preventScroll: true });
+      });
+      break;
+    }
+    case 'geocode': geocodeStop(id, b); break;
+    case 'pick-map': {
+      if (state.picking === id) { dayMap.cancelPick(); state.picking = null; render(); break; }
+      const started = dayMap.pick((lat, lng) => {
+        const s = currentDay().stops.find((x) => x.id === id);
+        state.picking = null;
+        if (s) { s.lat = Math.round(lat * 1e6) / 1e6; s.lng = Math.round(lng * 1e6) / 1e6; saveTrip(); }
+        render();
+        toast('Posizione salvata');
+        requestAnimationFrame(() => document.querySelector(`.pos-edit[data-id="${id}"]`)?.scrollIntoView({ block: 'center' }));
+      });
+      if (!started) { toast('Per scegliere sulla mappa serve la rete: incolla un link di Google Maps o le coordinate'); break; }
+      state.picking = id; render();
+      if (!matchMedia(WIDE_QUERY).matches) window.scrollTo({ top: 0, behavior: 'smooth' });
+      break;
+    }
+    case 'pick-cancel': dayMap.cancelPick(); state.picking = null; render(); break;
+    case 'clear-pos': {
+      const s = currentDay().stops.find((x) => x.id === id);
+      if (!s) break;
+      const prev = { lat: s.lat, lng: s.lng };
+      delete s.lat; delete s.lng; saveTrip(); render();
+      toastUndo('Tolta dalla mappa', () => { Object.assign(s, prev); saveTrip(); render(); });
+      break;
+    }
     case 'map-expand':
       state.view = state.view === 'mappa' ? 'oggi' : 'mappa';
       render(); dayMap.refresh(); window.scrollTo({ top: 0 });
@@ -947,6 +1065,7 @@ app.addEventListener('click', (e) => {
       if (!SHARED) history.replaceState(null, '', location.pathname + location.search);
       render(); $('.pane').scrollTop = 0; window.scrollTo({ top: 0 });
       break;
+    case 'import-open': openImportPicker(); break;
     case 'publish': publish('github'); break;
     case 'publish-file': publish('file'); break;
     case 'rotate-link': rotateLink(); break;
@@ -982,7 +1101,7 @@ app.addEventListener('input', (e) => {
     if (!s?.booking) return;
     const vals = (n) => [...fs.querySelectorAll(`[name="${n}"]`)].map((x) => x.value);
     const ks = vals('dk'), vs = vals('dv');
-    Object.assign(s.booking, { type: vals('bkType')[0].trim(), code: vals('bkCode')[0].trim(), details: ks.map((k, i) => [k, vs[i]]) });
+    Object.assign(s.booking, { type: vals('bkType')[0].trim(), code: vals('bkCode')[0].trim(), link: (vals('bkLink')[0] || '').trim() || undefined, details: ks.map((k, i) => [k, vs[i]]) });
     saveTrip();
     return;
   }
@@ -1009,6 +1128,21 @@ app.addEventListener('submit', (e) => {
 });
 
 app.addEventListener('change', async (e) => {
+  if (e.target.name === 'pos') {
+    const form = e.target.closest('.stop-form');
+    const s = form && currentDay().stops.find((x) => x.id === form.dataset.id);
+    const text = e.target.value.trim();
+    if (!s || !text) return;
+    const p = parsePosition(text);
+    if (!p) {
+      toast(/goo\.gl|maps\.app/.test(text)
+        ? 'I link brevi di Google Maps non contengono le coordinate: apri il link e copia l’indirizzo completo, oppure usa “Scegli sulla mappa”'
+        : 'Non trovo le coordinate in questo testo: incolla un link di Google Maps o “latitudine, longitudine”');
+      return;
+    }
+    Object.assign(s, p); saveTrip(); render(); toast('Posizione salvata');
+    return;
+  }
   if (e.target.dataset.action === 'share-doc') {
     const sh = (state.trip.share ||= { docs: [] });
     const set = new Set(sh.docs || []);
@@ -1042,16 +1176,65 @@ app.addEventListener('change', async (e) => {
     }
     return;
   }
-  if (e.target.dataset.action !== 'import') return;
-  const file = e.target.files[0];
-  if (!file) return;
-  try {
-    const t = JSON.parse(await file.text());
-    if (!Array.isArray(t.days) || !Array.isArray(t.cities)) throw new Error();
-    state.trip = t; saveTrip(); state.dayIndex = tripPhase().index; state.view = 'oggi'; render();
-    toast('Viaggio importato');
-  } catch { toast('File non valido: serve un viaggio esportato da TripPlanner'); }
 });
+
+/* ---------- Trip import ----------
+   A fixed input (never re-rendered) with its own listener: the chosen file can never get lost.
+   It also works by dropping the file on the page. */
+const importInput = $('#import-input');
+
+function openImportPicker() {
+  importInput.value = ''; // the same file can be picked twice in a row
+  importInput.click();
+}
+
+async function importTripFile(file) {
+  if (!file) return;
+  if (READ_ONLY) { toast('In sola lettura non si può importare un viaggio'); return; }
+  console.info(`[TripPlanner ${APP_VERSION}] importo`, file.name, file.size, 'byte');
+  toast(`Leggo “${file.name}”…`);
+  let text;
+  try { text = await file.text(); } catch (e) {
+    console.error('[TripPlanner] lettura del file non riuscita', e);
+    toast('Non riesco a leggere il file. Riprova a sceglierlo.'); return;
+  }
+  let t;
+  try { t = JSON.parse(text.replace(/^\uFEFF/, '')); } catch (e) {
+    console.error('[TripPlanner] JSON non valido', e);
+    toast(`“${file.name}” non è un file JSON valido`); return;
+  }
+  if (!t || !Array.isArray(t.days) || !Array.isArray(t.cities)) {
+    toast(`“${file.name}” non contiene un viaggio di TripPlanner (mancano giorni o città)`); return;
+  }
+  state.trip = t;
+  state.editing = false; state.activeStop = null; state.ovFocus = null; state.openBookings.clear();
+  saveTrip();
+  state.dayIndex = tripPhase().index;
+  state.view = tripPhase().phase === 'during' ? 'oggi' : 'panoramica';
+  if (!SHARED) history.replaceState(null, '', location.pathname + location.search);
+  render();
+  $('.pane').scrollTop = 0; window.scrollTo({ top: 0 });
+  toast(`Viaggio importato: ${t.title || file.name} (${t.days.length} giorni)`);
+  console.info('[TripPlanner] viaggio importato:', t.title, t.days.length, 'giorni');
+}
+
+importInput.addEventListener('change', () => importTripFile(importInput.files[0]));
+
+// Drag and drop: drop a .json on the page
+if (!READ_ONLY) {
+  const overlay = $('.drop-overlay');
+  let depth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; depth++; overlay.hidden = false; });
+  window.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) overlay.hidden = true; });
+  window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  window.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); depth = 0; overlay.hidden = true;
+    const file = [...e.dataTransfer.files].find((f) => /\.json$/i.test(f.name) || f.type === 'application/json');
+    if (file) importTripFile(file); else toast('Trascina un file .json esportato da TripPlanner');
+  });
+}
 
 /* ---------- Start ---------- */
 

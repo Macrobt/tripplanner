@@ -70,6 +70,7 @@ export function createDayMap(root, { onSelect } = {}) {
   let fallback = null; // center of the city when the day has no stops with a position
   let activeId = null;
   let tilesFailed = false;
+  let pickCb = null; // placement: the next tap on the map chooses the position
 
   const overview = () => mode === 'overview';
   const currentLegs = () => (overview() ? ovLegs : dayLegs(points));
@@ -129,6 +130,11 @@ export function createDayMap(root, { onSelect } = {}) {
         map.addLayer({ id: 'route-dash', type: 'line', source: 'route', layout: { 'line-join': 'round' }, filter: ['get', 'dash'],
           paint: { 'line-color': ['get', 'color'], 'line-width': 3, 'line-dasharray': [1.5, 1.5] } });
         map.on('move', declutter);
+        map.on('click', (e) => {
+          if (!pickCb) return;
+          const cb = pickCb; pickCb = null; live.classList.remove('is-picking');
+          cb(e.lngLat.lat, e.lngLat.lng);
+        });
         resolve(map);
       });
     })).catch(() => { fail(); });
@@ -290,6 +296,13 @@ export function createDayMap(root, { onSelect } = {}) {
         schema.querySelectorAll('.schema-pt').forEach((g) => g.classList.toggle('is-active', g.dataset.id === id));
       }
     },
+    /* Placement: returns false if the live map is not available (offline). */
+    pick(cb) {
+      if (!canUseLive() || !map) return false;
+      pickCb = cb; live.classList.add('is-picking');
+      return true;
+    },
+    cancelPick() { pickCb = null; live.classList.remove('is-picking'); },
     refresh() { if (map) { map.resize(); declutter(); } else if (!canUseLive()) renderSchema(); },
   };
 }

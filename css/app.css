@@ -226,6 +226,25 @@ p.booking-toggle { padding-right: 12px; }
 .booking-details dt { color: var(--ink-3); min-width: 92px; flex: none; }
 .booking-details dd { color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
 
+.booking-open {
+  display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px 4px;
+  font-size: 14px; font-weight: 600; color: var(--blue-ink); text-decoration: none;
+}
+.booking-open .i { width: 18px; height: 18px; }
+.booking-open:hover span { text-decoration: underline; }
+.add-lodging { margin-top: 10px; }
+
+/* Position on the map (editor) */
+.pos-edit { display: grid; gap: 10px; padding: 12px; border-radius: var(--radius-s); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+.pos-edit legend { float: left; width: 100%; margin: 0; }
+.pos-edit legend + * { clear: both; }
+.pos-status { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-3); }
+.pos-status .i { width: 18px; height: 18px; }
+.pos-status.is-set { color: var(--green); }
+.pos-status.is-set .num { color: var(--ink-2); }
+.btn[aria-pressed="true"] { background: var(--blue); color: #fff; }
+.bk-foot { gap: 16px; }
+
 /* Documents */
 .doc-list { display: grid; gap: 6px; }
 .doc {
@@ -474,6 +493,17 @@ a.link-btn:hover span, a.link-btn:hover { text-decoration: underline; }
 .app.is-editing .tabbar { display: none; }
 .app.is-editing .pane { padding-bottom: 40px; }
 
+/* ---------- File drop ---------- */
+
+.drop-overlay {
+  position: fixed; inset: 0; z-index: 800; display: grid; place-items: center; padding: 24px;
+  background: rgba(239, 244, 255, .92); pointer-events: none;
+}
+.drop-overlay p {
+  padding: 18px 24px; border-radius: var(--radius); border: 2px dashed var(--blue);
+  background: var(--surface); color: var(--blue-ink); font-weight: 650; font-size: 16px; text-align: center;
+}
+
 /* ---------- Toast ---------- */
 
 .toast {
@@ -489,6 +519,17 @@ a.link-btn:hover span, a.link-btn:hover { text-decoration: underline; }
 .toast-btn { color: var(--blue-soft); font-weight: 650; min-height: 32px; }
 
 /* ---------- Map ---------- */
+
+.pick-banner {
+  position: absolute; left: 12px; right: 12px; top: 88px; z-index: 460;
+  display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px;
+  background: var(--surface); border-radius: var(--radius-s); box-shadow: var(--shadow);
+  font-size: 14px; font-weight: 550; color: var(--ink);
+}
+.pick-banner .i { width: 18px; height: 18px; color: var(--blue); flex: none; }
+.pick-banner span { flex: 1; min-width: 0; }
+.pick-banner .link-btn { flex: none; padding: 0 6px; }
+.daymap-live.is-picking .maplibregl-canvas { cursor: crosshair; }
 
 .map-expand {
   position: absolute; right: 10px; top: 92px; z-index: 450;
